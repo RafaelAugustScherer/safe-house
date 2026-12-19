@@ -2,6 +2,7 @@ import "./ui/style.css";
 import { signIn } from "./net/firebase";
 import { showHome } from "./ui/home";
 import { showRoom } from "./ui/room";
+import { T } from "./ui/i18n";
 
 const ui = document.getElementById("ui")!;
 
@@ -14,5 +15,5 @@ async function route() {
 
 window.addEventListener("hashchange", () => location.reload());
 route().catch((e) => {
-  ui.innerHTML = `<div class="panel center"><h2>Could not connect</h2><p>${String(e?.message ?? e)}</p></div>`;
+  ui.innerHTML = `<div class="panel center"><h2>${T.couldNotConnect}</h2><p>${String(e?.message ?? e)}</p></div>`;
 });

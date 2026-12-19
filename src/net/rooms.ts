@@ -45,7 +45,7 @@ export async function createRoom(uid: string, playerName: string, roomName: stri
   const roomRef = push(ref(db, "rooms"));
   const state = newGame(uid, playerName, color);
   const node: RoomNode = {
-    meta: metaOf(roomName || `${playerName}'s room`, state),
+    meta: metaOf(roomName || playerName, state),
     members: { [uid]: true },
     state: JSON.stringify(state),
     version: 1,

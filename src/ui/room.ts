@@ -6,7 +6,7 @@ import {
 import { PLAYER_COLORS, type Action, type GameState, type Player, type PlayerColor } from "../engine/types";
 import { sendAction, watchRoom } from "../net/rooms";
 import { BoardScene } from "../render/scene";
-import { CARD_TEXT, ERRORS, cardName, describe } from "./i18n";
+import { CARD_TEXT, ERRORS, T, cardName, describe, langSwitch, wireLangSwitch } from "./i18n";
 import { esc, savedName, saveName, toast } from "./dom";
 
 type Distributive<T> = T extends unknown ? Omit<T, "playerId"> : never;
@@ -41,11 +41,11 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
     else if (phase === "vehicle") act({ type: "drive", to: pos });
   };
 
-  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__clickCell = (pos: Position) => scene.onCellClick(pos);
+  if (import.meta.env.DEV) Object.assign(window, { __screenOf: (pos: Position) => scene.screenOf(pos) });
 
   watchRoom(roomId, (s) => {
     if (!s) {
-      ui.innerHTML = `<div class="panel center"><h2>Room not found</h2><a href="#/">Back</a></div>`;
+      ui.innerHTML = `<div class="panel center"><h2>${T.roomNotFound}</h2><a href="#/">${T.back}</a></div>`;
       return;
     }
     state = s;
@@ -74,14 +74,14 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
     const free = PLAYER_COLORS.filter((c) => !taken.includes(c));
     ui.innerHTML = `
       <div class="panel center">
-        <h2>Join ${esc(s.players[s.hostId]?.name ?? "")}'s room</h2>
-        <label>Your name <input id="name" maxlength="20" value="${esc(savedName())}"/></label>
-        <button id="join" class="primary" ${free.length ? "" : "disabled"}>${free.length ? "Join" : "Room full"}</button>
-        <a href="#/">Back</a>
+        <h2>${esc(T.joinRoom(s.players[s.hostId]?.name ?? ""))}</h2>
+        <label>${T.yourName} <input id="name" maxlength="20" value="${esc(savedName())}"/></label>
+        <button id="join" class="primary" ${free.length ? "" : "disabled"}>${free.length ? T.join : T.roomFull}</button>
+        <a href="#/">${T.back}</a>
       </div>`;
     ui.querySelector("#join")!.addEventListener("click", () => {
       const n = ui.querySelector<HTMLInputElement>("#name")!.value.trim();
-      if (!n) return toast("Type your name first.");
+      if (!n) return toast(T.typeName);
       saveName(n);
       act({ type: "join", name: n, color: free[0] } as Distributive<Action>);
     });
@@ -94,10 +94,10 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
     ui.innerHTML = `
       <div class="hud">
         <header class="topbar">
-          <a href="#/" class="back" title="Leave">←</a>
+          <a href="#/" class="back" title="${T.leave}">←</a>
           <span class="title">SAFE HOUSE</span>
-          <span>${s.status === "lobby" ? "Waiting for players" : s.status === "setup" ? "Setting up" : s.status === "finished" ? "Game over" : `Round ${s.round}`}</span>
-          <button class="ghost" id="copy">Copy invite link</button>
+          <span>${s.status === "lobby" ? T.statusLobby : s.status === "setup" ? T.statusSetup : s.status === "finished" ? T.statusOver : T.round(s.round)}</span>
+          ${langSwitch()}<button class="ghost" id="copy">${T.copyInvite}</button>
         </header>
         <aside class="players">${s.order.map((id) => playerRow(s, s.players[id])).join("")}</aside>
         <aside class="log">${s.log.slice(-40).map((e) => `<p>${esc(describe(e, name))}</p>`).reverse().join("")}</aside>
@@ -110,11 +110,11 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
 
   function playerRow(s: GameState, p: Player) {
     const turn = s.turn.playerId === p.id && s.status !== "lobby" && s.status !== "finished";
-    const where = p.status === "dead" ? "dead" : p.pos === SAFE ? "SAFE" : (p.pos ?? "–");
+    const where = p.status === "dead" ? T.dead : p.pos === SAFE ? "SAFE" : (p.pos ?? "–");
     return `<div class="prow ${turn ? "turn" : ""} ${p.status}">
       <span class="dot ${p.color}"></span>
-      <b>${esc(p.name)}${p.id === uid ? " (you)" : ""}${p.id === s.hostId ? " ★" : ""}</b>
-      <span class="meta">${where} · ❤ ${p.helpPoints} HP${p.infected ? ` · <span class="inf">infected (${p.infected})</span>` : ""}</span>
+      <b>${esc(p.name)}${p.id === uid ? ` (${T.you})` : ""}${p.id === s.hostId ? " ★" : ""}</b>
+      <span class="meta">${where} · ❤ ${p.helpPoints} ${T.hp}${p.infected ? ` · <span class="inf">${T.infected(p.infected)}</span>` : ""}</span>
       <span class="meta">🃏 ${p.items.length + p.weapons.length}${s.winnerId === p.id ? " · 🏆" : ""}</span>
     </div>`;
   }
@@ -122,52 +122,52 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
   function lobby(s: GameState) {
     const me = s.players[uid];
     const taken = s.order.map((id) => s.players[id].color);
-    return `<h3>Lobby (${s.order.length}/5)</h3>
-      <p>Share the invite link with your friends. The host starts the game.</p>
+    return `<h3>${T.lobby(s.order.length)}</h3>
+      <p>${T.lobbyHelp}</p>
       ${me ? `<div class="colors">${PLAYER_COLORS.map((c) => `<button class="swatch ${c}${me.color === c ? " on" : ""}" data-act="color" data-color="${c}" ${taken.includes(c) && me.color !== c ? "disabled" : ""}></button>`).join("")}</div>` : ""}
-      ${s.hostId === uid ? `<button class="primary" data-act="start">Start game</button>` : `<p class="muted">Waiting for the host to start…</p>`}
-      <button class="ghost" data-act="leave">Leave room</button>`;
+      ${s.hostId === uid ? `<button class="primary" data-act="start">${T.startGame}</button>` : `<p class="muted">${T.waitingHost}</p>`}
+      <button class="ghost" data-act="leave">${T.leaveRoom}</button>`;
   }
 
   function actions(s: GameState, me: Player | undefined): string {
     if (s.status === "finished") {
-      return `<h3>${s.winnerId ? `${esc(name(s.winnerId))} wins!` : "Nobody made it."}</h3>
+      return `<h3>${s.winnerId ? esc(T.wins(name(s.winnerId))) : T.nobody}</h3>
         <ol>${s.order
           .map((id) => s.players[id])
           .filter((p) => p.status === "safe")
           .sort((a, b) => b.helpPoints - a.helpPoints || a.safeOrder - b.safeOrder)
-          .map((p) => `<li>${esc(p.name)}: ${p.helpPoints} help points (arrived #${p.safeOrder})</li>`)
+          .map((p) => `<li>${esc(T.finalRow(p.name, p.helpPoints, p.safeOrder))}</li>`)
           .join("")}</ol>
-        <a class="primary button" href="#/">Back to rooms</a>`;
+        <a class="primary button" href="#/">${T.backToRooms}</a>`;
     }
     const t = s.turn;
-    if (!me) return `<p class="muted">You are watching this game.</p>`;
+    if (!me) return `<p class="muted">${T.watching}</p>`;
     if (t.phase === "offer" && t.offer) {
       const o = t.offer;
       if (o.to === uid) {
         const what =
-          o.type === "ride" ? `${esc(name(o.from))} offers you a ride.`
-          : o.type === "walkie" ? `${esc(name(o.from))} asks you on the walkie-talkie to pull them to your position. You earn 1 help point.`
-          : `${esc(name(o.from))} offers their ${cardName(o.give)} for your ${cardName(o.take)}.`;
-        return `<h3>${what}</h3><button class="primary" data-act="accept">Accept</button><button data-act="decline">Decline</button>`;
+          o.type === "ride" ? esc(T.offerRide(name(o.from)))
+          : o.type === "walkie" ? esc(T.offerWalkie(name(o.from)))
+          : esc(T.offerTrade(name(o.from), cardName(o.give), cardName(o.take)));
+        return `<h3>${what}</h3><button class="primary" data-act="accept">${T.accept}</button><button data-act="decline">${T.decline}</button>`;
       }
-      return `<p class="muted">Waiting for ${esc(name(o.to))} to answer…</p>`;
+      return `<p class="muted">${esc(T.waitingAnswer(name(o.to)))}</p>`;
     }
     if (t.phase === "initRoll") {
       return t.pending[0] === uid
-        ? `<h3>Roll for turn order</h3><button class="primary" data-act="initRoll">🎲 Roll</button>`
-        : `<p class="muted">Waiting for ${esc(name(t.pending[0]))} to roll…</p>`;
+        ? `<h3>${T.rollOrder}</h3><button class="primary" data-act="initRoll">${T.roll}</button>`
+        : `<p class="muted">${esc(T.waitingRoll(name(t.pending[0])))}</p>`;
     }
-    if (t.playerId !== uid) return `<p class="muted">${esc(name(t.playerId))}'s turn…</p>`;
+    if (t.playerId !== uid) return `<p class="muted">${esc(T.theirTurn(name(t.playerId)))}</p>`;
 
     const common = commonActions(s, me);
     switch (t.phase) {
       case "chooseColumn":
-        return `<h3>Choose your starting column</h3><p>Click a highlighted space on the start line.</p>`;
+        return `<h3>${T.chooseColumn}</h3><p>${T.chooseColumnHelp}</p>`;
       case "roll":
-        return `<h3>Your turn</h3><button class="primary" data-act="roll">🎲 Roll to move</button>${common}`;
+        return `<h3>${T.yourTurn}</h3><button class="primary" data-act="roll">${T.rollMove}</button>${common}`;
       case "move":
-        return `<h3>${t.stepsLeft} space${t.stepsLeft === 1 ? "" : "s"} left</h3><p>Click a highlighted space. You can move forward or sideways.</p>${firstAid(me)}`;
+        return `<h3>${T.stepsLeft(t.stepsLeft)}</h3><p>${T.moveHelp}</p>${firstAid(me)}`;
       case "combat": {
         const th = t.threats[0];
         const horde = th.kind === "horde";
@@ -176,63 +176,63 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
             const d = weapon(w);
             const need = horde ? d.horde : d.zombie;
             const odds = need ? Math.round((1 - ((6 - need) / 6) ** 2) * 100) : 0;
-            return `<button class="${odds ? "primary" : "danger"}" data-act="fight" data-card="${w}">${cardName(w)} · ${need ? `1-${need} (${odds}%)` : "no chance"}</button>`;
+            return `<button class="${odds ? "primary" : "danger"}" data-act="fight" data-card="${w}">${cardName(w)} · ${need ? `1-${need} (${odds}%)` : T.noChance}</button>`;
           })
           .join("");
-        return `<h3>${horde ? "The Zombie Horde attacks!" : th.kind === "tentZombie" ? "A zombie was hiding in the tent!" : "A zombie attacks!"}</h3>
-          <p>${horde ? "Kill it or die." : "Roll two dice; one die in range kills it. Missing with a melee weapon is death, with a firearm you kill it but get infected."}</p>
-          ${opts}${!horde && hasItem(me, "map") ? `<button data-act="map">🗺 Hide with the Map</button>` : ""}${firstAid(me)}`;
+        return `<h3>${horde ? T.hordeAttacks : th.kind === "tentZombie" ? T.tentZombie : T.zombieAttacks}</h3>
+          <p>${horde ? T.hordeHelp : T.zombieHelp}</p>
+          ${opts}${!horde && hasItem(me, "map") ? `<button data-act="map">${T.hideMap}</button>` : ""}${firstAid(me)}`;
       }
       case "loot": {
         const box = BOXES.includes(me.pos as string) && !s.openedBoxes.includes(me.pos as string);
         return box
-          ? `<h3>A supply box</h3><p>1-3 item, 4-6 weapon.${hasItem(me, "crowbar") ? " Your crowbar keeps it quiet." : " Without a crowbar it makes noise!"}</p><button class="primary" data-act="loot">📦 Open the box</button>`
-          : `<h3>A tent</h3><p>1-2 item, 3 zombie, 4-5 weapon, 6 vehicle.</p><button class="primary" data-act="loot">⛺ Search the tent</button>`;
+          ? `<h3>${T.boxTitle}</h3><p>${T.boxHelp}${hasItem(me, "crowbar") ? T.crowbarQuiet : T.noisy}</p><button class="primary" data-act="loot">${T.openBox}</button>`
+          : `<h3>${T.tentTitle}</h3><p>${T.tentHelp}</p><button class="primary" data-act="loot">${T.searchTent}</button>`;
       }
       case "vehicle": {
         const v = t.vehicle!;
         const vd = vehicleDef(v.card);
         const riders = rideCandidates(s, uid)
-          .map((p) => `<button data-act="ride" data-to="${p.id}">Offer a ride to ${esc(p.name)}</button>`)
+          .map((p) => `<button data-act="ride" data-to="${p.id}">${esc(T.rideTo(p.name))}</button>`)
           .join("");
-        return `<h3>${cardName(v.card)}: ${v.stepsLeft} space${v.stepsLeft === 1 ? "" : "s"} left</h3>
-          <p>Click a highlighted space. Driving through a zombie needs 1-${vd.pass} on a die or you get infected.</p>
-          ${v.passengers.length ? `<p>Passengers: ${v.passengers.map((id) => esc(name(id))).join(", ")}</p>` : ""}
-          ${riders}<button data-act="park">Stop here</button>`;
+        return `<h3>${cardName(v.card)}: ${T.stepsLeft(v.stepsLeft)}</h3>
+          <p>${T.driveHelp(vd.pass)}</p>
+          ${v.passengers.length ? `<p>${T.passengers}: ${v.passengers.map((id) => esc(name(id))).join(", ")}</p>` : ""}
+          ${riders}<button data-act="park">${T.stopHere}</button>`;
       }
       case "discard":
-        return `<h3>Too much to carry</h3><p>You can carry ${ITEM_LIMIT} items and ${weaponLimit(me)} weapon${weaponLimit(me) > 1 ? "s" : ""}. Click a card in your hand to drop it.</p>`;
+        return `<h3>${T.tooMuch}</h3><p>${T.tooMuchHelp(ITEM_LIMIT, weaponLimit(me))}</p>`;
       case "actions":
-        return `<h3>End of your move</h3>${common}<button class="primary" data-act="end">End turn</button>`;
+        return `<h3>${T.endOfMove}</h3>${common}<button class="primary" data-act="end">${T.endTurn}</button>`;
       default:
         return "";
     }
   }
 
   function firstAid(me: Player) {
-    return me.infected && hasItem(me, "firstAid") ? `<button data-act="heal">🩹 Use First Aid</button>` : "";
+    return me.infected && hasItem(me, "firstAid") ? `<button data-act="heal">${T.useFirstAid}</button>` : "";
   }
 
   function commonActions(s: GameState, me: Player) {
     const near = playersNear(s, uid);
     const walkie = walkieTargets(s, uid)
-      .map((p) => `<button data-act="walkie" data-to="${p.id}">📻 Ask ${esc(p.name)} to pull you up</button>`)
+      .map((p) => `<button data-act="walkie" data-to="${p.id}">${esc(T.askWalkie(p.name))}</button>`)
       .join("");
     let give = "";
     if (selected && near.length) {
       give = near
         .map(
-          (p) => `<button data-act="give" data-to="${p.id}">Give ${cardName(selected!)} to ${esc(p.name)} (+1 HP)</button>
-                  <button data-act="trade" data-to="${p.id}">Trade it with ${esc(p.name)}…</button>`,
+          (p) => `<button data-act="give" data-to="${p.id}">${esc(T.give(cardName(selected!), p.name))}</button>
+                  <button data-act="trade" data-to="${p.id}">${esc(T.tradeWith(p.name))}</button>`,
         )
         .join("");
-    } else if (near.length) give = `<p class="muted">Select a card in your hand to give or trade it to ${near.map((p) => esc(p.name)).join(", ")}.</p>`;
+    } else if (near.length) give = `<p class="muted">${esc(T.selectCard(near.map((p) => p.name).join(", ")))}</p>`;
     let trade = "";
     if (tradeFor) {
       const other = s.players[tradeFor.to];
-      trade = `<div class="tradebox"><p>Pick ${esc(other.name)}'s card to ask for:</p>${[...other.items, ...other.weapons]
+      trade = `<div class="tradebox"><p>${esc(T.pickTheirCard(other.name))}</p>${[...other.items, ...other.weapons]
         .map((c) => `<button data-act="tradeFor" data-card="${c}">${cardName(c)}</button>`)
-        .join("") || "<p class='muted'>They have no cards.</p>"}</div>`;
+        .join("") || `<p class="muted">${T.theyNoCards}</p>`}</div>`;
     }
     return firstAid(me) + walkie + give + trade;
   }
@@ -240,14 +240,14 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
   function hand(s: GameState, me: Player) {
     const cards = [...me.items, ...me.weapons];
     const discarding = s.turn.phase === "discard" && s.turn.playerId === uid;
-    return `<div class="handlabel">Items ${me.items.length}/${ITEM_LIMIT} · Weapons ${me.weapons.length}/${weaponLimit(me)}${discarding ? " · <b>click a card to drop it</b>" : ""}</div>
-      <div class="cards">${cards.map((c) => cardHtml(c, me, discarding)).join("") || `<p class="muted">No cards.</p>`}</div>`;
+    return `<div class="handlabel">${T.handLabel(me.items.length, ITEM_LIMIT, me.weapons.length, weaponLimit(me))}${discarding ? ` · <b>${T.clickDrop}</b>` : ""}</div>
+      <div class="cards">${cards.map((c) => cardHtml(c, me, discarding)).join("") || `<p class="muted">${T.noCards}</p>`}</div>`;
   }
 
   function cardHtml(id: CardId, me: Player, discarding: boolean) {
     const d = def(id);
     const key = id.split("#")[0];
-    const uses = d.kind === "weapon" ? `<span class="uses">${2 - (me.weaponUses[id] ?? 0)} use${2 - (me.weaponUses[id] ?? 0) === 1 ? "" : "s"} left</span>` : "";
+    const uses = d.kind === "weapon" ? `<span class="uses">${T.usesLeft(2 - (me.weaponUses[id] ?? 0))}</span>` : "";
     return `<button class="card ${d.kind} ${selected === id ? "sel" : ""} ${discarding ? "discard" : ""}" data-act="card" data-card="${id}" title="${esc(CARD_TEXT[key]?.text ?? "")}">
       <span class="art" style="background-image:url('${import.meta.env.BASE_URL}assets/cards/${key}.png')"></span>
       <span class="cname">${cardName(id)}</span>
@@ -256,9 +256,10 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
   }
 
   function wire(s: GameState) {
+    wireLangSwitch(ui);
     ui.querySelector("#copy")?.addEventListener("click", () => {
       navigator.clipboard?.writeText(location.href);
-      toast("Invite link copied.");
+      toast(T.inviteCopied);
     });
     ui.querySelectorAll<HTMLElement>("[data-act]").forEach((el) =>
       el.addEventListener("click", () => {
@@ -310,7 +311,7 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
     const box = ui.querySelector<HTMLElement>("#dice");
     if (!r || !box) return;
     const faces = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
-    const label = `${esc(name(r.playerId))} · ${r.purpose}`;
+    const label = `${esc(name(r.playerId))} · ${T.rollPurpose[r.purpose] ?? r.purpose}`;
     if (r.n === lastRollShown) {
       box.innerHTML = `<div class="dlabel">${label}</div>${r.dice.map((d) => `<span>${faces[d]}</span>`).join("")}`;
       return;

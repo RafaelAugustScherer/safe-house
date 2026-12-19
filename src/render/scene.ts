@@ -169,8 +169,8 @@ export class BoardScene {
     moon.shadow.mapSize.set(2048, 2048);
     Object.assign(moon.shadow.camera, { left: -10, right: 10, top: 12, bottom: -12 });
     s.add(moon);
-    const glow = new THREE.PointLight(0xffb060, 30, 10);
-    glow.position.copy(worldOf(SAFE)).add(new THREE.Vector3(0, 1.5, 0.5));
+    const glow = new THREE.PointLight(0xffb060, 16, 9);
+    glow.position.copy(worldOf(SAFE)).add(new THREE.Vector3(0, 2.6, 1.6));
     s.add(glow);
 
     // Table
@@ -204,12 +204,34 @@ export class BoardScene {
         this.tiles.set(c, m);
       }
 
+    // Start line art (a strip across row 0), drawn over the plain tiles when it exists
+    texture("board/start-line.png").then((t) => {
+      if (!t) return;
+      const strip = new THREE.Mesh(
+        new THREE.PlaneGeometry(COLUMNS.length * TILE, TILE),
+        new THREE.MeshStandardMaterial({ map: t, transparent: true }),
+      );
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.copy(worldOf(cell(4, 0))).setY(0.005);
+      strip.receiveShadow = true;
+      s.add(strip);
+    });
+
     // Column letters along the start line
     for (let col = 0; col < COLUMNS.length; col++) {
       const label = this.textSprite(COLUMNS[col], "#cfc8b4");
       label.position.copy(worldOf(cell(col, 0))).add(new THREE.Vector3(0, 0.02, 0.75));
       s.add(label);
     }
+
+    // Row numbers on both sides (1 at the bottom, 12 next to the Safe House)
+    for (let row = 1; row <= ROWS; row++)
+      for (const side of [-1, 1]) {
+        const label = this.textSprite(String(row), "#cfc8b4");
+        const edge = side < 0 ? cell(0, row) : cell(COLUMNS.length - 1, row);
+        label.position.copy(worldOf(edge)).add(new THREE.Vector3(side * 0.85, 0.02, 0));
+        s.add(label);
+      }
 
     // Safe House
     const house = new THREE.Group();
@@ -232,15 +254,21 @@ export class BoardScene {
     house.position.copy(worldOf(SAFE));
     house.userData.pos = SAFE;
     houseBody.userData.pos = SAFE;
+    // With art, the Safe House is a standing cut-out (transparent background) like the
+    // other pieces: it replaces the placeholder block and casts its own shadow.
     texture("board/safe-house.png").then((t) => {
       if (!t) return;
+      const img = t.image as { width: number; height: number };
+      const width = COLUMNS.length * TILE + 3; // the house fills about 60% of the image width
+      const height = (width * img.height) / img.width;
       const art = new THREE.Mesh(
-        new THREE.PlaneGeometry(COLUMNS.length * TILE, (COLUMNS.length * TILE * 768) / 2048),
-        new THREE.MeshStandardMaterial({ map: t, transparent: true }),
+        new THREE.PlaneGeometry(width, height),
+        new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }),
       );
-      art.position.set(0, 1.2, 0.81);
+      art.position.set(0, height / 2, 0);
+      art.castShadow = true;
       art.userData.pos = SAFE;
-      house.remove(sign);
+      house.clear();
       house.add(art);
     });
     s.add(house);
@@ -391,6 +419,13 @@ export class BoardScene {
       this.scene.add(m);
       this.highlights.push(m);
     }
+  }
+
+  /** Screen position (CSS pixels) of a board space, for tests. */
+  screenOf(pos: Position) {
+    const v = worldOf(pos).project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
   }
 
   private downAt = { x: 0, y: 0 };
