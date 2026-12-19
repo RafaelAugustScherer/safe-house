@@ -89,3 +89,6 @@ label { display: block; font-size: 13px; color: var(--muted); }
   .players { width: 160px; } .log { display: none; } .actions { width: 60vw; } .hand { right: auto; bottom: 52vh; }
 }
 .langrow { text-align: right; } .topbar .lang { margin-left: auto; } .topbar .lang + button { margin-left: 0; }
+/* The HUD covers the whole screen: only its panels take clicks, so the 3D board underneath stays clickable. */
+#ui > .hud { pointer-events: none; }
+.hud > .hand { pointer-events: none; } .hand .card { pointer-events: auto; }

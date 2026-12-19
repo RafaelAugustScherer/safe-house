@@ -41,7 +41,7 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
     else if (phase === "vehicle") act({ type: "drive", to: pos });
   };
 
-  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__clickCell = (pos: Position) => scene.onCellClick(pos);
+  if (import.meta.env.DEV) Object.assign(window, { __screenOf: (pos: Position) => scene.screenOf(pos) });
 
   watchRoom(roomId, (s) => {
     if (!s) {

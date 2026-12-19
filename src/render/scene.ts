@@ -204,6 +204,19 @@ export class BoardScene {
         this.tiles.set(c, m);
       }
 
+    // Start line art (a strip across row 0), drawn over the plain tiles when it exists
+    texture("board/start-line.png").then((t) => {
+      if (!t) return;
+      const strip = new THREE.Mesh(
+        new THREE.PlaneGeometry(COLUMNS.length * TILE, TILE),
+        new THREE.MeshStandardMaterial({ map: t, transparent: true }),
+      );
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.copy(worldOf(cell(4, 0))).setY(0.005);
+      strip.receiveShadow = true;
+      s.add(strip);
+    });
+
     // Column letters along the start line
     for (let col = 0; col < COLUMNS.length; col++) {
       const label = this.textSprite(COLUMNS[col], "#cfc8b4");
@@ -391,6 +404,13 @@ export class BoardScene {
       this.scene.add(m);
       this.highlights.push(m);
     }
+  }
+
+  /** Screen position (CSS pixels) of a board space, for tests. */
+  screenOf(pos: Position) {
+    const v = worldOf(pos).project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
   }
 
   private downAt = { x: 0, y: 0 };
