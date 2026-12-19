@@ -110,3 +110,8 @@ label { display: block; font-size: 13px; color: var(--muted); }
 /* The HUD covers the whole screen: only its panels take clicks, so the 3D board underneath stays clickable. */
 #ui > .hud { pointer-events: none; }
 .hud > .hand { pointer-events: none; } .hand .card { pointer-events: auto; }
+
+/* Physics dice: hint while the player holds the dice */
+.throwprompt { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 8; display: flex; gap: 8px; align-items: center;
+  background: var(--panel); border: 1px solid #ffd23f; border-radius: 12px; padding: 8px 12px; box-shadow: 0 10px 26px rgba(0,0,0,.6); }
+.throwprompt span { font-weight: 600; }

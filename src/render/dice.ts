@@ -1,8 +1,8 @@
 import * as THREE from "three";
 
 /** Value on each face, in BoxGeometry material order: +x, -x, +y, -y, +z, -z (opposite faces add up to 7). */
-const FACE_VALUES = [3, 4, 1, 6, 2, 5];
-const FACE_NORMALS = [
+export const FACE_VALUES = [3, 4, 1, 6, 2, 5];
+export const FACE_NORMALS = [
   new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0),
   new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0),
   new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1),
@@ -22,7 +22,7 @@ const REST_TIME = 2.2; // seconds the dice stay on the table
 const FADE_TIME = 0.4;
 
 let materials: THREE.MeshStandardMaterial[] | null = null;
-function faceMaterials() {
+export function faceMaterials() {
   if (materials) return materials;
   materials = FACE_VALUES.map((v) => {
     const c = document.createElement("canvas");

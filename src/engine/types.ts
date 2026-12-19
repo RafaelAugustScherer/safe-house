@@ -77,6 +77,8 @@ export interface RollInfo {
   purpose: string;
   /** Counter so clients can animate each roll once. */
   n: number;
+  /** Recorded throws (from DiceFeed.replays) for this action, played back by other players. */
+  replays?: string[];
 }
 
 export interface LogEntry {
@@ -104,7 +106,17 @@ export interface GameState {
   log: LogEntry[];
 }
 
-export type Action =
+/**
+ * Thrown physics dice (like Dream Card Game): the faces that landed up, in throw order,
+ * and one recorded replay per throw so other players watch the same throw.
+ * Without `dice` the engine rolls with its RNG (bots, tests).
+ */
+export interface DiceFeed {
+  dice?: number[];
+  replays?: string[];
+}
+
+export type Action = DiceFeed & (
   | { type: "join"; playerId: string; name: string; color: PlayerColor }
   | { type: "leave"; playerId: string }
   | { type: "setColor"; playerId: string; color: PlayerColor }
@@ -125,4 +137,5 @@ export type Action =
   | { type: "respond"; playerId: string; accept: boolean }
   | { type: "drive"; playerId: string; to: Position }
   | { type: "park"; playerId: string }
-  | { type: "endTurn"; playerId: string };
+  | { type: "endTurn"; playerId: string }
+);

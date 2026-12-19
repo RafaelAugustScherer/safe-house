@@ -5,6 +5,7 @@ import { def } from "../engine/cards";
 import type { GameState, LogEntry, PlayerColor, Threat } from "../engine/types";
 import { texture } from "./assets";
 import { DiceThrow } from "./dice";
+import { PhysicsDice } from "./physicsDice";
 import { after, confetti, gunshot, setGlow, setOpacity, slash, vehicleModel, type Tween } from "./fx";
 
 const TILE = 1;
@@ -160,6 +161,7 @@ export class BoardScene {
   private frame = 0;
   private tweens: Tween[] = [];
   private dice: DiceThrow | null = null;
+  private physics!: PhysicsDice;
   /** Last few log entries already animated, to find the new ones. */
   private logTail: string[] | null = null;
   private prevThreat: Threat | null = null;
@@ -194,6 +196,11 @@ export class BoardScene {
     });
 
     this.buildWorld();
+    this.physics = new PhysicsDice(this.scene);
+    // Capture phase on the container, so grabbing the dice wins over orbiting the camera
+    container.addEventListener("pointerdown", this.onDiceDown, { capture: true });
+    window.addEventListener("pointermove", this.onDiceMove);
+    window.addEventListener("pointerup", this.onDiceUp);
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
     window.addEventListener("resize", this.resize);
@@ -884,6 +891,7 @@ export class BoardScene {
   /** Throws 3D dice onto the table next to `pos` (or the board centre), landing on `values`. */
   rollDice(values: number[], pos: Position | null) {
     this.dice?.clear();
+    this.physics.clear();
     const at = pos ? worldOf(pos) : new THREE.Vector3();
     if (pos === SAFE) at.z += 1.6;
     at.x += at.x > 0 ? -0.8 : 0.8; // beside the piece, toward the middle of the board
@@ -926,6 +934,74 @@ export class BoardScene {
     return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
   }
 
+  /** Where the pointer meets the table. */
+  private tablePoint(e: PointerEvent) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    return this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+  }
+  private onDiceDown = (e: PointerEvent) => {
+    if (!this.physics.waiting) return;
+    const p = this.tablePoint(e);
+    if (!p || !this.physics.isNear(p)) return;
+    e.stopPropagation();
+    this.controls.enabled = false;
+    this.physics.grab(p);
+  };
+  private onDiceMove = (e: PointerEvent) => {
+    if (!this.physics.grabbed) return;
+    const p = this.tablePoint(e);
+    if (p) this.physics.moveGrab(p);
+  };
+  private onDiceUp = () => {
+    if (!this.physics.grabbed) return;
+    this.physics.release();
+    this.controls.enabled = true;
+    this.downAt = { x: -999, y: -999 }; // not a click on the board
+  };
+
+  /** Where dice are thrown: the middle of the current view, kept on the board. */
+  private diceCenter() {
+    const c = this.controls.target.clone().setY(0);
+    const half = (COLUMNS.length - 1) / 2 - 1.2;
+    c.x = Math.max(-half, Math.min(half, c.x));
+    c.z = Math.max(-(ROWS / 2) + 1.5, Math.min(ROWS / 2 - 1.5, c.z));
+    return c;
+  }
+
+  /**
+   * Hands the local player `count` physics dice to throw (drag and let go, or throwDice()).
+   * `onDone` gets the faces that landed up and the recorded throw.
+   */
+  holdDice(count: number, onDone: (values: number[], replay: string) => void) {
+    this.dice?.clear();
+    this.follow = null; // keep the camera still while throwing
+    this.physics.hold(count, this.diceCenter(), this.camera.position, onDone);
+  }
+
+  /** Throws held dice toward the middle of the ring. */
+  throwDice() {
+    this.physics.autoThrow();
+  }
+
+  /** Puts held dice away without throwing. */
+  cancelDice() {
+    if (this.physics.waiting) this.physics.clear();
+  }
+
+  get diceWaiting() {
+    return this.physics.waiting;
+  }
+
+  /** Plays other players' recorded throws one after another, then calls `onEnd`. */
+  playThrows(replays: string[], onEnd: () => void) {
+    const [first, ...rest] = replays;
+    if (!first) return onEnd();
+    this.dice?.clear();
+    this.physics.play(first, this.diceCenter(), () => (rest.length ? setTimeout(() => this.playThrows(rest, onEnd), 500) : onEnd()));
+  }
+
   private downAt = { x: 0, y: 0 };
   private onPointerDown = (e: PointerEvent) => {
     this.downAt = { x: e.clientX, y: e.clientY };
@@ -961,6 +1037,7 @@ export class BoardScene {
     const still = running.filter((tw) => tw(dt));
     this.tweens = still.concat(this.tweens);
     this.idle(t);
+    this.physics.update(dt);
     this.followCamera(dt, t);
     for (const h of this.highlights) (h.material as THREE.MeshBasicMaterial).opacity = 0.3 + Math.sin(t * 4) * 0.15;
     for (const st of this.standees) st.face(this.camera);
@@ -985,7 +1062,7 @@ export class BoardScene {
    * Pauses for a few seconds after the player moves the camera themselves.
    */
   private followCamera(dt: number, now: number) {
-    if (!this.follow || this.dragging || now - this.userCameraAt < 4) return;
+    if (!this.follow || this.dragging || this.physics.busy || now - this.userCameraAt < 4) return;
     const m = this.survivors.get(this.follow);
     if (!m) return;
     const goal = m.obj.position.clone().setY(0);
@@ -998,6 +1075,8 @@ export class BoardScene {
 
   dispose() {
     cancelAnimationFrame(this.frame);
+    window.removeEventListener("pointermove", this.onDiceMove);
+    window.removeEventListener("pointerup", this.onDiceUp);
     window.removeEventListener("resize", this.resize);
     this.controls.dispose();
     this.renderer.dispose();

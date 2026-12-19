@@ -16,6 +16,7 @@
     "deploy": "npm run build && firebase deploy --only hosting,database"
   },
   "dependencies": {
+    "cannon-es": "^0.20.0",
     "firebase": "^13.5.1",
     "three": "^0.187.0"
   },
