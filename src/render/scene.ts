@@ -169,8 +169,8 @@ export class BoardScene {
     moon.shadow.mapSize.set(2048, 2048);
     Object.assign(moon.shadow.camera, { left: -10, right: 10, top: 12, bottom: -12 });
     s.add(moon);
-    const glow = new THREE.PointLight(0xffb060, 30, 10);
-    glow.position.copy(worldOf(SAFE)).add(new THREE.Vector3(0, 1.5, 0.5));
+    const glow = new THREE.PointLight(0xffb060, 16, 9);
+    glow.position.copy(worldOf(SAFE)).add(new THREE.Vector3(0, 2.6, 1.6));
     s.add(glow);
 
     // Table
@@ -245,15 +245,21 @@ export class BoardScene {
     house.position.copy(worldOf(SAFE));
     house.userData.pos = SAFE;
     houseBody.userData.pos = SAFE;
+    // With art, the Safe House is a standing cut-out (transparent background) like the
+    // other pieces: it replaces the placeholder block and casts its own shadow.
     texture("board/safe-house.png").then((t) => {
       if (!t) return;
+      const img = t.image as { width: number; height: number };
+      const width = COLUMNS.length * TILE + 3; // the house fills about 60% of the image width
+      const height = (width * img.height) / img.width;
       const art = new THREE.Mesh(
-        new THREE.PlaneGeometry(COLUMNS.length * TILE, (COLUMNS.length * TILE * 768) / 2048),
-        new THREE.MeshStandardMaterial({ map: t, transparent: true }),
+        new THREE.PlaneGeometry(width, height),
+        new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }),
       );
-      art.position.set(0, 1.2, 0.81);
+      art.position.set(0, height / 2, 0);
+      art.castShadow = true;
       art.userData.pos = SAFE;
-      house.remove(sign);
+      house.clear();
       house.add(art);
     });
     s.add(house);
