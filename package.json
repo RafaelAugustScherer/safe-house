@@ -1,20 +1,30 @@
 {
-  "name": "safehouse",
-  "version": "0.1.0",
+  "name": "safe-house",
+  "version": "1.0.0",
   "private": true,
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
+  "type": "module",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=22"
   },
   "scripts": {
-    "build:shared": "npm run build -w @safehouse/shared",
-    "dev:web": "npm run start -w @safehouse/web",
-    "dev:api": "npm run dev -w @safehouse/api",
-    "build:web": "npm run build -w @safehouse/web",
-    "build:api": "npm run build -w @safehouse/api",
-    "test": "npm run test --workspaces --if-present"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "emulators": "firebase emulators:start --only auth,database",
+    "deploy": "npm run build && firebase deploy --only hosting,database"
+  },
+  "dependencies": {
+    "cannon-es": "^0.20.0",
+    "firebase": "^13.5.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "firebase-tools": "^14.27.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

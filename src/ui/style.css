@@ -1,0 +1,117 @@
+:root {
+  --bg: #0d1117; --panel: rgba(18, 20, 24, 0.88); --line: #2c313a; --text: #e8e3d6; --muted: #8b8577;
+  --accent: #c8a15a; --danger: #c62828; --item: #2e7d32; --weapon: #b71c1c; --vehicle: #1565c0;
+  font-family: "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; }
+#scene { position: fixed; inset: 0; }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+#ui > * { pointer-events: auto; }
+a { color: var(--accent); }
+h1, h2, h3 { margin: 0 0 8px; font-weight: 700; }
+h3 { font-size: 16px; }
+p { margin: 4px 0 8px; font-size: 14px; }
+.muted { color: var(--muted); }
+button, .button {
+  font: inherit; font-size: 14px; color: var(--text); background: #262b33; border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 12px; margin: 3px 4px 3px 0; cursor: pointer; text-decoration: none; display: inline-block;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.4; cursor: default; }
+button.primary, .button.primary { background: var(--accent); color: #1b1408; border-color: var(--accent); font-weight: 700; }
+button.danger { background: #3a1414; border-color: var(--danger); }
+button.ghost { background: transparent; }
+input { font: inherit; width: 100%; padding: 8px 10px; margin: 4px 0 10px; background: #0f1216; color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
+label { display: block; font-size: 13px; color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; backdrop-filter: blur(6px); }
+.center { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(420px, 92vw); }
+
+.home { position: absolute; inset: 0; display: flex; align-items: center; padding: 4vw;
+  background: linear-gradient(90deg, rgba(0,0,0,.75), rgba(0,0,0,.2)), url("/assets/ui/title.png") center/cover, radial-gradient(circle at 70% 30%, #2a3a2a, #0d1117); }
+.home-panel { width: min(420px, 92vw); max-height: 92vh; overflow: auto; }
+.logo { font-size: 44px; letter-spacing: 4px; color: var(--accent); text-shadow: 0 2px 0 #000; }
+.tagline { color: var(--muted); margin-bottom: 16px; }
+.rooms { list-style: none; padding: 0; margin: 0; }
+.rooms a { display: flex; flex-direction: column; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; text-decoration: none; color: var(--text); }
+.rooms a span { color: var(--muted); font-size: 13px; }
+.colors { display: flex; gap: 8px; margin: 4px 0 12px; }
+.swatch { width: 32px; height: 32px; border-radius: 50%; padding: 0; border: 3px solid transparent; }
+.swatch.on { border-color: #fff; }
+.red { background: #e53935 !important; } .blue { background: #1e88e5 !important; } .green { background: #43a047 !important; }
+.yellow { background: #fdd835 !important; } .purple { background: #8e24aa !important; }
+
+.hud { position: absolute; inset: 0; pointer-events: none; }
+.hud > * { pointer-events: auto; }
+.topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 16px; padding: 8px 14px;
+  background: linear-gradient(rgba(0,0,0,.8), transparent); }
+.topbar .title { font-weight: 800; letter-spacing: 3px; color: var(--accent); }
+.topbar .back { text-decoration: none; font-size: 20px; }
+.topbar button { margin-left: auto; }
+.players { position: absolute; top: 54px; left: 12px; width: 230px; }
+.prow { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; display: grid; grid-template-columns: 14px 1fr; column-gap: 8px; }
+.prow .meta { grid-column: 2; font-size: 12px; color: var(--muted); }
+.prow.turn { border-color: var(--accent); box-shadow: 0 0 12px rgba(200,161,90,.4); }
+.prow.dead { opacity: 0.45; }
+.prow.safe b::after { content: " 🏠"; }
+.dot { width: 14px; height: 14px; border-radius: 50%; margin-top: 3px; }
+.inf { color: #8bc34a; font-weight: 700; }
+.log { position: absolute; top: 54px; right: 12px; width: 280px; max-height: 38vh; overflow: auto; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.log p { margin: 3px 0; font-size: 13px; border-bottom: 1px solid #1d2128; padding-bottom: 3px; }
+.actions { position: absolute; right: 12px; bottom: 12px; width: 330px; max-height: 50vh; overflow: auto; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.tradebox { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
+.hand { position: absolute; left: 12px; bottom: 12px; right: 360px; }
+.handlabel { font-size: 12px; color: var(--muted); margin-bottom: 4px; text-shadow: 0 1px 2px #000; }
+/* Hand cards stay small; pointing at one enlarges it (like Dream Card Game). The face is laid out
+   at the enlarged size and scaled down at rest, so it stays sharp when it grows. */
+.cards { display: flex; gap: 8px; flex-wrap: wrap; --w: 92px; --h: 129px; --zoom: 2.5; }
+.card { width: var(--w); height: var(--h); padding: 0; border: 0; background: none; position: relative;
+  transition: transform .15s; text-align: left; }
+.card .face { position: absolute; left: 0; bottom: 0; width: calc(var(--w) * var(--zoom)); height: calc(var(--h) * var(--zoom));
+  display: flex; flex-direction: column; border: 7px solid; border-radius: 24px; overflow: hidden;
+  transform-origin: 0 100%; transform: translateX(0) scale(calc(1 / var(--zoom)));
+  transition: transform .18s ease-out, box-shadow .18s; box-shadow: 0 10px 26px rgba(0,0,0,.6); pointer-events: none; }
+.card:hover, .card:focus-visible { z-index: 5; }
+.card:hover .face, .card:focus-visible .face { transform: translateX(var(--shift, 0px)) scale(1); box-shadow: 0 18px 40px rgba(0,0,0,.75); }
+.card.sel { transform: translateY(-12px); }
+.card.sel .face { box-shadow: 0 0 0 8px #fff, 0 10px 26px rgba(0,0,0,.6); }
+.card.discard:hover .face { box-shadow: 0 0 0 8px var(--danger), 0 18px 40px rgba(0,0,0,.75); }
+.card.item .face { border-color: var(--item); background: #13241a; }
+.card.weapon .face { border-color: var(--weapon); background: #2a1313; }
+.card.vehicle .face { border-color: var(--vehicle); background: #122033; }
+.card .art { flex: 0 0 58%; background: rgba(255,255,255,.04) center/cover no-repeat; }
+.card .cname { font-weight: 800; font-size: 22px; padding: 8px 12px 0; line-height: 1.15; }
+.card .ctext { font-size: 15px; color: #cfc8b4; padding: 4px 12px; line-height: 1.3; }
+.card:not(:hover):not(:focus-visible) .ctext { visibility: hidden; }
+.card .uses { position: absolute; top: 8px; right: 8px; font-size: 15px; background: rgba(0,0,0,.75); padding: 3px 9px; border-radius: 10px; }
+.dice { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); font-size: 54px; display: flex; gap: 6px; align-items: center;
+  background: var(--panel); border-radius: 12px; padding: 0 14px; border: 1px solid var(--line); }
+.dice:empty { display: none; }
+.dice .dlabel { font-size: 12px; color: var(--muted); margin-right: 8px; }
+.dice span.landed { display: inline-block; animation: pop .3s ease-out; }
+@keyframes pop { from { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.15); } }
+/* A newly drawn card flies up from below and flips face up */
+.cards { perspective: 900px; }
+.card.drawn { animation: draw .65s cubic-bezier(.2,.8,.3,1.2) both; backface-visibility: hidden; }
+@keyframes draw {
+  0% { transform: translateY(120px) rotateY(180deg) scale(.7); opacity: 0; }
+  20% { opacity: 1; }
+  55% { transform: translateY(-24px) rotateY(80deg) scale(1.05); }
+  100% { transform: none; }
+}
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #3a1414; border: 1px solid var(--danger);
+  padding: 10px 16px; border-radius: 10px; z-index: 10; }
+@media (max-width: 800px) {
+  .players { width: 160px; } .log { display: none; } .actions { width: 60vw; } .hand { right: auto; bottom: 52vh; }
+}
+.langrow { text-align: right; } .topbar .lang { margin-left: auto; } .topbar .lang + button { margin-left: 0; }
+/* The HUD covers the whole screen: only its panels take clicks, so the 3D board underneath stays clickable. */
+#ui > .hud { pointer-events: none; }
+.hud > .hand { pointer-events: none; } .hand .card { pointer-events: auto; }
+
+/* Physics dice: hint while the player holds the dice */
+.throwprompt { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 8; display: flex; gap: 8px; align-items: center;
+  background: var(--panel); border: 1px solid #ffd23f; border-radius: 12px; padding: 8px 12px; box-shadow: 0 10px 26px rgba(0,0,0,.6); }
+.throwprompt span { font-weight: 600; }

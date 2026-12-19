@@ -1,0 +1,14 @@
+{
+  "rules": {
+    "rooms": {
+      ".read": "auth != null",
+      ".indexOn": ["meta/updatedAt"],
+      "$room": {
+        ".write": "auth != null && (!data.exists() || data.child('members').child(auth.uid).exists() || (data.child('meta/status').val() === 'lobby' && newData.child('members').child(auth.uid).exists()))",
+        ".validate": "!newData.exists() || newData.hasChildren(['meta', 'members', 'state', 'version'])",
+        "version": { ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val() + 1)" },
+        "state": { ".validate": "newData.isString() && newData.val().length < 200000" }
+      }
+    }
+  }
+}
