@@ -7,7 +7,7 @@ import { PLAYER_COLORS, type Action, type GameState, type Player, type PlayerCol
 import { sendAction, watchRoom } from "../net/rooms";
 import { BoardScene } from "../render/scene";
 import { DICE_LAND_MS } from "../render/dice";
-import { flipNewCards, resetCardFx } from "./cardfx";
+import { flipNewCards, layoutHand, resetCardFx } from "./cardfx";
 import { CARD_TEXT, ERRORS, T, cardName, describe, langSwitch, wireLangSwitch } from "./i18n";
 import { esc, savedName, saveName, toast } from "./dom";
 
@@ -111,6 +111,7 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
       </div>`;
     wire(s);
     flipNewCards(ui);
+    layoutHand(ui);
   }
 
   function playerRow(s: GameState, p: Player) {
@@ -253,10 +254,12 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
     const d = def(id);
     const key = id.split("#")[0];
     const uses = d.kind === "weapon" ? `<span class="uses">${T.usesLeft(2 - (me.weaponUses[id] ?? 0))}</span>` : "";
-    return `<button class="card ${d.kind} ${selected === id ? "sel" : ""} ${discarding ? "discard" : ""}" data-act="card" data-card="${id}" title="${esc(CARD_TEXT[key]?.text ?? "")}">
-      <span class="art" style="background-image:url('${import.meta.env.BASE_URL}assets/cards/${key}.png')"></span>
-      <span class="cname">${cardName(id)}</span>
-      <span class="ctext">${esc(CARD_TEXT[key]?.text ?? "")}</span>${uses}
+    return `<button class="card ${d.kind} ${selected === id ? "sel" : ""} ${discarding ? "discard" : ""}" data-act="card" data-card="${id}" aria-label="${esc(cardName(id))}">
+      <span class="face">
+        <span class="art" style="background-image:url('${import.meta.env.BASE_URL}assets/cards/${key}.png')"></span>
+        <span class="cname">${cardName(id)}</span>
+        <span class="ctext">${esc(CARD_TEXT[key]?.text ?? "")}</span>${uses}
+      </span>
     </button>`;
   }
 
