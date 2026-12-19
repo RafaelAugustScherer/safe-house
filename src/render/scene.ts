@@ -23,6 +23,10 @@ export function worldOf(pos: Position): THREE.Vector3 {
   return new THREE.Vector3((col - (COLUMNS.length - 1) / 2) * TILE, 0, -(row - ROWS / 2) * TILE);
 }
 
+/** How far (world z) the camera may drift toward the active piece while following it. */
+const FOLLOW_MIN_Z = -2.2;
+const FOLLOW_MAX_Z = 1.2;
+
 /** A flat picture that turns to face the camera, with a 3D placeholder until the art loads. */
 class Standee extends THREE.Group {
   private plane: THREE.Mesh | null = null;
@@ -227,10 +231,10 @@ export class BoardScene {
 
     // Table
     const table = new THREE.Mesh(
-      new THREE.BoxGeometry(COLUMNS.length + 3, 0.4, ROWS + 7),
+      new THREE.BoxGeometry(COLUMNS.length + 3, 0.4, ROWS + 6),
       new THREE.MeshStandardMaterial({ color: 0x2a1d14, roughness: 0.9 }),
     );
-    table.position.set(0, -0.25, -0.6);
+    table.position.set(0, -0.25, -1.1);
     table.receiveShadow = true;
     s.add(table);
 
@@ -1066,7 +1070,10 @@ export class BoardScene {
     const m = this.survivors.get(this.follow);
     if (!m) return;
     const goal = m.obj.position.clone().setY(0);
-    goal.z = Math.max(goal.z, worldOf(SAFE).z + 2); // don't drift past the Safe House
+    // Keep the whole board framed: only drift a little toward the piece, never so far
+    // that the board slides off one edge and leaves empty table on the other.
+    goal.x = THREE.MathUtils.clamp(goal.x * 0.3, -1, 1);
+    goal.z = THREE.MathUtils.clamp(goal.z * 0.5, FOLLOW_MIN_Z, FOLLOW_MAX_Z);
     const delta = goal.sub(this.controls.target).multiplyScalar(1 - Math.exp(-dt * 2));
     if (delta.lengthSq() < 1e-6) return;
     this.controls.target.add(delta);
