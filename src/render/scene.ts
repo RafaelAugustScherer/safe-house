@@ -224,6 +224,15 @@ export class BoardScene {
       s.add(label);
     }
 
+    // Row numbers on both sides (1 at the bottom, 12 next to the Safe House)
+    for (let row = 1; row <= ROWS; row++)
+      for (const side of [-1, 1]) {
+        const label = this.textSprite(String(row), "#cfc8b4");
+        const edge = side < 0 ? cell(0, row) : cell(COLUMNS.length - 1, row);
+        label.position.copy(worldOf(edge)).add(new THREE.Vector3(side * 0.85, 0.02, 0));
+        s.add(label);
+      }
+
     // Safe House
     const house = new THREE.Group();
     const houseBody = new THREE.Mesh(
