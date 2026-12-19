@@ -15,7 +15,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      FIREBASE_PROJECT: ${{ vars.FIREBASE_PROJECT_ID || 'safe-house-app' }}
+      FIREBASE_PROJECT: ${{ vars.FIREBASE_PROJECT_ID || 'safe-house-e91e9' }}
       # Optional repository variables; without them the app uses the defaults in src/net/firebase.ts.
       VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
       VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}

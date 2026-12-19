@@ -7,11 +7,11 @@ const env = import.meta.env;
 // The web config is public by design; access is controlled by database.rules.json.
 // Override any value with VITE_FIREBASE_* variables (see .env.example).
 const config = {
-  apiKey: env.VITE_FIREBASE_API_KEY ?? "AIzaSyDTcd2gX30ZsTd-qfDXqhkcFdMa16QcE3A",
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN ?? "safe-house-app.firebaseapp.com",
-  databaseURL: env.VITE_FIREBASE_DATABASE_URL ?? "https://safe-house-app-default-rtdb.firebaseio.com",
-  projectId: env.VITE_FIREBASE_PROJECT_ID ?? "safe-house-app",
-  appId: env.VITE_FIREBASE_APP_ID ?? "1:867085496092:web:45da51578eec093ca714d9",
+  apiKey: env.VITE_FIREBASE_API_KEY ?? "AIzaSyBfNaObslmENEJrfOJh62tfVZ7nYyJ-uTw",
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN ?? "safe-house-e91e9.firebaseapp.com",
+  databaseURL: env.VITE_FIREBASE_DATABASE_URL ?? "https://safe-house-e91e9-default-rtdb.firebaseio.com",
+  projectId: env.VITE_FIREBASE_PROJECT_ID ?? "safe-house-e91e9",
+  appId: env.VITE_FIREBASE_APP_ID ?? "1:842787439139:web:03d484c6d772a6d719a796",
 };
 
 const useEmulator = env.VITE_USE_EMULATOR === "true";

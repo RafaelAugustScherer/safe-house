@@ -35,12 +35,12 @@ VITE_USE_EMULATOR=true npm run dev      # terminal 2, open two browser windows
 
 ## Firebase setup (once)
 
-1. In the Firebase console for `safe-house-app` (or your own project, see `.env.example`):
+1. In the Firebase console for `safe-house-e91e9` (or your own project, see `.env.example`):
    enable **Authentication → Sign-in method → Anonymous**, and create a **Realtime Database**.
 2. Create a deploy key: Google Cloud console → IAM & Admin → Service accounts → create one with the
    roles **Firebase Admin** and **Service Usage Consumer**, then Keys → Add key → JSON.
 3. In GitHub: Settings → Secrets and variables → Actions → new secret `FIREBASE_SERVICE_ACCOUNT`
-   with the whole JSON file as its value. For a project other than `safe-house-app`, also add the
+   with the whole JSON file as its value. For a project other than `safe-house-e91e9`, also add the
    variable `FIREBASE_PROJECT_ID` and the `VITE_FIREBASE_*` variables from `.env.example`.
 
 After that every merge to `master` runs the tests and deploys the site and database rules
