@@ -88,3 +88,4 @@ label { display: block; font-size: 13px; color: var(--muted); }
 @media (max-width: 800px) {
   .players { width: 160px; } .log { display: none; } .actions { width: 60vw; } .hand { right: auto; bottom: 52vh; }
 }
+.langrow { text-align: right; } .topbar .lang { margin-left: auto; } .topbar .lang + button { margin-left: 0; }
