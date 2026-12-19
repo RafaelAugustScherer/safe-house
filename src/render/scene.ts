@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BOXES, COLUMNS, RED_TENT, ROWS, SAFE, TENTS, cell, parse, type Cell, type Position } from "../engine/board";
-import type { GameState, PlayerColor } from "../engine/types";
+import { def } from "../engine/cards";
+import type { GameState, LogEntry, PlayerColor, Threat } from "../engine/types";
 import { texture } from "./assets";
 import { DiceThrow } from "./dice";
+import { after, confetti, gunshot, setGlow, setOpacity, slash, vehicleModel, type Tween } from "./fx";
 
 const TILE = 1;
 const GAP = 0.06;
@@ -127,27 +129,17 @@ interface Mover {
   /** Spaces still to hop through, oldest first. */
   path?: THREE.Vector3[];
   hop?: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; height: number } | null;
-  /** "hop" for survivors, "shamble" (slower, lower) for hordes. */
-  gait?: "hop" | "shamble";
+  /** "hop" for survivors, "shamble" (slower, lower) for hordes, "drive" while in a vehicle. */
+  gait?: "hop" | "shamble" | "drive";
+  /** Hold still (no new hops) until this many seconds have passed, e.g. while dying. */
+  hold?: number;
   /** Seconds since the piece landed, for the squash on landing. */
   landed?: number;
 }
 
-/** A running animation; returns false when finished. */
-type Tween = (dt: number) => boolean;
-
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
-/** Makes every material under `obj` fade-able and sets its opacity. */
-function setOpacity(obj: THREE.Object3D, opacity: number) {
-  obj.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      m.transparent = true;
-      m.opacity = opacity;
-    }
-  });
-}
+
 
 export class BoardScene {
   readonly renderer: THREE.WebGLRenderer;
@@ -168,6 +160,15 @@ export class BoardScene {
   private frame = 0;
   private tweens: Tween[] = [];
   private dice: DiceThrow | null = null;
+  /** Last few log entries already animated, to find the new ones. */
+  private logTail: string[] | null = null;
+  private prevThreat: Threat | null = null;
+  private prevTurn: string | null = null;
+  private vehicle: { driver: string; key: string; obj: THREE.Group } | null = null;
+  /** Camera follow: piece to keep in view, and when the player last moved the camera. */
+  private follow: string | null = null;
+  private userCameraAt = -Infinity;
+  private dragging = false;
   onCellClick: (pos: Position) => void = () => {};
 
   constructor(private container: HTMLElement) {
@@ -186,6 +187,11 @@ export class BoardScene {
     this.controls.minDistance = 6;
     this.controls.maxDistance = 26;
     this.controls.update();
+    this.controls.addEventListener("start", () => (this.dragging = true));
+    this.controls.addEventListener("end", () => {
+      this.dragging = false;
+      this.userCameraAt = this.clock.elapsedTime;
+    });
 
     this.buildWorld();
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
@@ -351,6 +357,39 @@ export class BoardScene {
 
   /** Brings the 3D pieces in line with the game state. */
   update(s: GameState) {
+    const events = this.newEvents(s.log);
+    const hitDelay = new Map<string, number>(); // board cell → seconds until the attack lands
+    const respawning = new Set<string>();
+    const holdFor = new Map<string, number>(); // player → seconds to wait before moving
+    for (const e of events) {
+      const pid = String(e.params?.player ?? "");
+      switch (e.key) {
+        case "zombieKilled":
+        case "hordeKilled":
+        case "meleeMiss":
+        case "hordeWins": {
+          const hit = e.key.endsWith("Killed");
+          const t = this.attack(pid, String(e.params?.card ?? ""), this.prevThreat, hit);
+          if (this.prevThreat) hitDelay.set(this.prevThreat.cell, t);
+          if (!hit) holdFor.set(pid, t + 0.3);
+          break;
+        }
+        case "respawn":
+          respawning.add(pid);
+          break;
+        case "infected":
+        case "infectionWarning":
+          this.pulse(pid, 0x4caf50);
+          break;
+        case "safe":
+          this.celebrate(pid);
+          break;
+        case "gameOver":
+          this.tweens.push(after(1.2, () => this.tweens.push(confetti(this.scene, worldOf(SAFE).add(new THREE.Vector3(0, 1, 1.4)), 160))));
+          break;
+      }
+    }
+
     // Survivors (spread out when several share a space)
     const byPos = new Map<string, string[]>();
     for (const id of s.order) {
@@ -372,22 +411,27 @@ export class BoardScene {
           m = { obj: st, target: st.position.clone(), gait: "hop" };
           this.survivors.set(id, m);
         }
+        if (holdFor.has(id)) m.hold = Math.max(m.hold ?? 0, holdFor.get(id)!);
         const spread = ids.length > 1 ? 0.22 : 0;
         const angle = (i / ids.length) * Math.PI * 2;
         const safeSpread = pos === SAFE ? new THREE.Vector3((s.order.indexOf(id) - 2) * 0.9, 0, 1.2) : new THREE.Vector3();
-        this.moveTo(
-          m,
-          worldOf(pos as Position)
-            .add(new THREE.Vector3(Math.cos(angle) * spread, 0, Math.sin(angle) * spread))
-            .add(safeSpread),
-        );
+        const target = worldOf(pos as Position)
+          .add(new THREE.Vector3(Math.cos(angle) * spread, 0, Math.sin(angle) * spread))
+          .add(safeSpread);
+        if (respawning.has(id)) this.respawn(m, target);
+        else this.moveTo(m, target);
         seen.add(id);
       });
     }
     for (const [id, m] of this.survivors)
       if (!seen.has(id)) {
-        this.scene.remove(m.obj);
+        // Killed for good: falls over in a red flash after the attack plays out
         this.survivors.delete(id);
+        const obj = m.obj;
+        this.tweens.push(after(holdFor.get(id) ?? 0, () => {
+          setGlow(obj, 0xff1a1a, 1);
+          this.fallOver(obj);
+        }));
       }
 
     // Zombies
@@ -405,7 +449,8 @@ export class BoardScene {
       if (!s.zombies.includes(c)) {
         m.dying = true;
         this.zombies.delete(c);
-        this.fallOver(m.obj);
+        const obj = m.obj;
+        this.tweens.push(after(hitDelay.get(c) ?? 0, () => this.fallOver(obj)));
       }
 
     // Hordes: match each position to the nearest existing piece
@@ -428,7 +473,8 @@ export class BoardScene {
     }
     for (const m of remaining) {
       m.dying = true;
-      this.fallOver(m.obj);
+      const cellHit = [...hitDelay.keys()].find((c) => worldOf(c as Position).distanceTo(m.target) < 0.1);
+      this.tweens.push(after(cellHit ? hitDelay.get(cellHit)! : 0, () => this.fallOver(m.obj)));
     }
     this.hordes = next;
 
@@ -440,6 +486,256 @@ export class BoardScene {
         st.userData.opened = true;
         this.openBox(st, firstUpdate);
       }
+
+    this.syncVehicle(s);
+
+    // Camera: keep the player whose turn it is in view
+    const turnId = s.status === "playing" ? s.turn.playerId : null;
+    if (turnId !== this.prevTurn) this.userCameraAt = -Infinity; // a new turn re-centres
+    this.prevTurn = turnId;
+    this.follow = turnId;
+    this.prevThreat = s.turn.threats?.[0] ?? null;
+  }
+
+  /** Log entries added since the last update (the log is capped, so match on its tail). */
+  private newEvents(log: LogEntry[] = []): LogEntry[] {
+    const sig = log.map((e) => JSON.stringify(e));
+    const prev = this.logTail;
+    this.logTail = sig.slice(-5);
+    if (!prev) return []; // first update: nothing to replay
+    if (!prev.length) return log;
+    for (let i = sig.length - 1; i >= prev.length - 1; i--) {
+      let ok = true;
+      for (let j = 0; j < prev.length && ok; j++) ok = sig[i - (prev.length - 1) + j] === prev[j];
+      if (ok) return log.slice(i + 1);
+    }
+    return log.slice(-3); // lost track (e.g. long disconnect): only the latest few
+  }
+
+  /**
+   * Plays an attack from `playerId` at the threat. Guns fire (burst for the AK-47,
+   * spread for the shotgun); melee weapons lunge and swipe, the chainsaw shakes.
+   * On a miss, the zombie or horde lunges back. Returns seconds until the blow lands.
+   */
+  private attack(playerId: string, card: string, threat: Threat | null, hit: boolean): number {
+    const m = this.survivors.get(playerId);
+    if (!m || !threat) return 0;
+    const me = m.obj;
+    const home = m.target.clone();
+    let targetPos = worldOf(threat.cell as Position);
+    const key = card.split("#")[0];
+    let firearm = false;
+    try {
+      firearm = def(card).kind === "weapon" && (def(card) as { firearm?: boolean }).firearm === true;
+    } catch {
+      /* unknown card: treat as melee */
+    }
+    // A zombie found inside a tent pops out next to the survivor
+    let tentZombie: THREE.Object3D | null = null;
+    if (threat.kind === "tentZombie") {
+      targetPos = home.clone().add(new THREE.Vector3(0.45, 0, -0.2));
+      tentZombie = new Standee("pieces/zombie.png", 0.6, 0.9, zombiePlaceholder());
+      tentZombie.position.copy(targetPos);
+      this.scene.add(tentZombie);
+      this.standees.push(tentZombie as Standee);
+      this.rise(tentZombie);
+    }
+    const lead = tentZombie ? 0.6 : 0;
+    const dir = targetPos.clone().sub(home).setY(0);
+    const dist = dir.length();
+    dir.normalize();
+    let land: number;
+    if (firearm) {
+      const shots = key === "ak47" ? 3 : key === "glock" ? 2 : 1;
+      for (let i = 0; i < shots; i++)
+        this.tweens.push(after(lead + 0.25 + i * 0.12, () => {
+          this.tweens.push(gunshot(this.scene, me.position, hit ? targetPos : targetPos.clone().add(new THREE.Vector3(0.4, 0, 0.2)), key === "shotgun"));
+          // Recoil: a quick nudge backwards
+          me.position.addScaledVector(dir, -0.06);
+        }));
+      land = lead + 0.25 + (shots - 1) * 0.12 + 0.05;
+    } else {
+      // Lunge towards the target and back
+      const reach = Math.max(0, Math.min(dist - 0.35, 0.5));
+      let t = 0;
+      const chainsaw = key === "chainsaw";
+      const dur = chainsaw ? 0.9 : 0.5;
+      this.tweens.push(after(lead, () =>
+        this.tweens.push((dt) => {
+          t += dt;
+          const k = Math.min(t / dur, 1);
+          const out = k < 0.3 ? k / 0.3 : k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+          me.position.copy(home).addScaledVector(dir, reach * out);
+          if (chainsaw && k > 0.3 && k < 0.7) me.position.x += Math.sin(t * 120) * 0.025;
+          me.rotation.z = -Math.sin(out * Math.PI) * 0.25;
+          if (k < 1) return true;
+          me.rotation.z = 0;
+          return false;
+        }),
+      ));
+      land = lead + dur * 0.3;
+      const swipes = chainsaw ? 3 : 1;
+      for (let i = 0; i < swipes; i++) this.tweens.push(after(land + i * 0.13, () => this.tweens.push(slash(this.scene, targetPos, !hit))));
+    }
+    // Whoever loses the fight flashes red
+    if (hit) {
+      if (tentZombie) {
+        const z = tentZombie;
+        this.tweens.push(after(land, () => this.fallOver(z)));
+      }
+    } else {
+      // Missed: the zombie (or horde) lunges back at the survivor
+      const attacker = tentZombie ?? this.objAt(threat);
+      if (attacker) {
+        const from = attacker.position.clone();
+        let t = 0;
+        this.tweens.push(after(land + 0.25, () =>
+          this.tweens.push((dt) => {
+            t += dt;
+            const k = Math.min(t / 0.45, 1);
+            attacker.position.lerpVectors(from, home, Math.sin(k * Math.PI) * 0.55);
+            if (k < 1) return true;
+            if (tentZombie) this.fallOver(tentZombie); // it goes back into the tent
+            return false;
+          }),
+        ));
+      }
+      this.tweens.push(after(land + 0.45, () => this.pulse(playerId, 0xff1a1a)));
+      land += 0.7;
+    }
+    return land;
+  }
+
+  /** The zombie or horde standing at a threat's cell. */
+  private objAt(threat: Threat): THREE.Object3D | null {
+    if (threat.kind === "zombie") return this.zombies.get(threat.cell)?.obj ?? null;
+    const p = worldOf(threat.cell as Position);
+    return this.hordes.find((h) => h.target.distanceTo(p) < 0.1)?.obj ?? null;
+  }
+
+  /** Flashes a survivor in a colour (green = infected, red = hurt). */
+  private pulse(playerId: string, color: number) {
+    const m = this.survivors.get(playerId);
+    if (!m) return;
+    let t = 0;
+    this.tweens.push((dt) => {
+      t += dt;
+      const k = Math.min(t / 1.2, 1);
+      setGlow(m.obj, color, Math.abs(Math.sin(k * Math.PI * 3)) * 0.9 * (1 - k));
+      return k < 1;
+    });
+  }
+
+  /** Killed before anyone is safe: falls over, then climbs back up at the start line. */
+  private respawn(m: Mover, target: THREE.Vector3) {
+    m.path = [];
+    m.hop = null;
+    m.target = target;
+    const obj = m.obj;
+    const wait = m.hold ?? 0;
+    m.hold = wait + 2.4;
+    this.tweens.push(after(wait, () => {
+      setGlow(obj, 0xff1a1a, 1);
+      let t = 0;
+      this.tweens.push((dt) => {
+        t += dt;
+        const k = Math.min(t / 1.2, 1);
+        obj.rotation.x = -Math.min(k / 0.35, 1) * (Math.PI / 2) * 0.95;
+        if (k > 0.5) setOpacity(obj, 1 - (k - 0.5) / 0.5);
+        if (k < 1) return true;
+        obj.rotation.x = 0;
+        setGlow(obj, 0xff1a1a, 0);
+        setOpacity(obj, 1);
+        obj.position.copy(target);
+        this.rise(obj);
+        return false;
+      });
+    }));
+  }
+
+  /** Reaching the Safe House: once the piece arrives it jumps and spins in a burst of confetti. */
+  private celebrate(playerId: string) {
+    const m = this.survivors.get(playerId);
+    if (!m) return;
+    let waited = 0;
+    let t = -1;
+    this.tweens.push((dt) => {
+      if (t < 0) {
+        waited += dt;
+        if ((m.hop || m.path?.length) && waited < 6) return true; // still on the way
+        t = 0;
+        this.tweens.push(confetti(this.scene, m.obj.position.clone()));
+        const glow = new THREE.PointLight(0xfff1c0, 0, 4);
+        glow.position.copy(m.obj.position).setY(1);
+        this.scene.add(glow);
+        let g = 0;
+        this.tweens.push((d) => {
+          g += d;
+          glow.intensity = Math.sin(Math.min(g / 1.2, 1) * Math.PI) * 25;
+          if (g < 1.2) return true;
+          this.scene.remove(glow);
+          return false;
+        });
+      }
+      t += dt;
+      const k = Math.min(t / 0.8, 1);
+      m.obj.position.y = Math.sin(k * Math.PI) * 0.7;
+      m.obj.rotation.y = k * Math.PI * 2;
+      if (k < 1) return true;
+      m.obj.position.y = 0;
+      m.obj.rotation.y = 0;
+      return false;
+    });
+  }
+
+  /** Shows the vehicle under the driver while they drive, and drives it off when parked. */
+  private syncVehicle(s: GameState) {
+    const v = s.turn?.vehicle;
+    const driver = v ? s.turn.playerId : null;
+    const key = v ? v.card.split("#")[0] : null;
+    if (this.vehicle && (this.vehicle.driver !== driver || this.vehicle.key !== key)) {
+      // Parked (or arrived): wait for the last move, then it fades away
+      const old = this.vehicle;
+      const m = this.survivors.get(old.driver);
+      this.vehicle = null;
+      let waited = 0;
+      let t = -1;
+      this.tweens.push((dt) => {
+        if (t < 0) {
+          waited += dt;
+          if (m && (m.hop || m.path?.length) && waited < 6) return true;
+          const p = new THREE.Vector3();
+          old.obj.getWorldPosition(p);
+          old.obj.removeFromParent();
+          old.obj.position.copy(p);
+          this.scene.add(old.obj);
+          if (m) m.gait = "hop";
+          t = 0;
+        }
+        t += dt;
+        const k = Math.min(t / 0.8, 1);
+        setOpacity(old.obj, 1 - k);
+        if (k < 1) return true;
+        this.scene.remove(old.obj);
+        return false;
+      });
+    }
+    if (v && driver && key && !this.vehicle) {
+      const m = this.survivors.get(driver);
+      if (!m) return;
+      const obj = vehicleModel(key);
+      m.obj.add(obj);
+      m.gait = "drive";
+      this.vehicle = { driver, key, obj };
+      // Pops in with a little engine shudder
+      let t = 0;
+      this.tweens.push((dt) => {
+        t += dt;
+        const k = Math.min(t / 0.5, 1);
+        obj.scale.setScalar(k < 1 ? 1 - Math.cos(k * Math.PI * 2.5) * (1 - k) * 0.5 : 1);
+        return k < 1;
+      });
+    }
   }
 
   private seenState = false;
@@ -454,29 +750,39 @@ export class BoardScene {
 
   /** Advances a piece along its queued hops. */
   private stepMover(m: Mover, dt: number) {
+    if (m.hold && m.hold > 0) {
+      m.hold -= dt;
+      return;
+    }
     if (!m.hop && m.path?.length) {
       const to = m.path.shift()!;
       const from = m.obj.position.clone().setY(0);
       const dist = from.distanceTo(to);
       const shamble = m.gait === "shamble";
+      const drive = m.gait === "drive";
       // Catch up faster when several moves are queued (e.g. after a reconnect)
       const hurry = m.path.length > 2 ? 0.5 : 1;
       m.hop = {
         from, to, t: 0,
-        dur: (shamble ? 0.55 : 0.3) * hurry + Math.min(dist, 6) * (shamble ? 0.12 : 0.07),
-        height: shamble ? 0.08 : 0.22 + Math.min(dist, 4) * 0.05,
+        dur: (shamble ? 0.55 : drive ? 0.35 : 0.3) * hurry + Math.min(dist, 6) * (shamble ? 0.12 : 0.07),
+        height: shamble ? 0.08 : drive ? 0 : 0.22 + Math.min(dist, 4) * 0.05,
       };
+      // Vehicles turn to face where they are going
+      if (drive && this.vehicle && m.obj.children.includes(this.vehicle.obj) && dist > 0.01)
+        this.vehicle.obj.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
     }
     const h = m.hop;
     if (h) {
       h.t = Math.min(h.t + dt / h.dur, 1);
       const e = easeInOut(h.t);
       m.obj.position.lerpVectors(h.from, h.to, e);
-      m.obj.position.y = Math.sin(h.t * Math.PI) * h.height;
+      m.obj.position.y = m.gait === "drive" ? Math.abs(Math.sin(h.t * Math.PI * 6)) * 0.02 : Math.sin(h.t * Math.PI) * h.height;
+      if (m.gait === "drive" && this.vehicle)
+        this.vehicle.obj.traverse((o) => o.name === "wheel" && (o.rotation.x += dt * 20));
       if (m.gait === "shamble") m.obj.rotation.z = Math.sin(h.t * Math.PI * 2) * 0.12;
       if (h.t >= 1) {
         m.hop = null;
-        m.landed = 0;
+        m.landed = m.gait === "drive" ? undefined : 0;
         m.obj.rotation.z = 0;
       }
     }
@@ -649,12 +955,46 @@ export class BoardScene {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     const t = this.clock.elapsedTime;
     for (const m of [...this.survivors.values(), ...this.hordes]) this.stepMover(m, dt);
-    this.tweens = this.tweens.filter((tw) => tw(dt));
+    // Tweens may start new tweens while running, so collect those separately
+    const running = this.tweens;
+    this.tweens = [];
+    const still = running.filter((tw) => tw(dt));
+    this.tweens = still.concat(this.tweens);
+    this.idle(t);
+    this.followCamera(dt, t);
     for (const h of this.highlights) (h.material as THREE.MeshBasicMaterial).opacity = 0.3 + Math.sin(t * 4) * 0.15;
     for (const st of this.standees) st.face(this.camera);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   };
+
+  /** Zombies and hordes sway and breathe while they wait. */
+  private idle(t: number) {
+    let i = 0;
+    for (const m of [...this.zombies.values(), ...this.hordes]) {
+      i++;
+      if (m.hop || m.dying) continue;
+      const phase = i * 1.7;
+      m.obj.rotation.z = Math.sin(t * 1.4 + phase) * 0.07;
+      if (m.obj.scale.y > 0.98) m.obj.scale.y = 1 + Math.sin(t * 2.1 + phase) * 0.025;
+    }
+  }
+
+  /**
+   * Glides the camera so the active piece stays in view, keeping the player's angle and zoom.
+   * Pauses for a few seconds after the player moves the camera themselves.
+   */
+  private followCamera(dt: number, now: number) {
+    if (!this.follow || this.dragging || now - this.userCameraAt < 4) return;
+    const m = this.survivors.get(this.follow);
+    if (!m) return;
+    const goal = m.obj.position.clone().setY(0);
+    goal.z = Math.max(goal.z, worldOf(SAFE).z + 2); // don't drift past the Safe House
+    const delta = goal.sub(this.controls.target).multiplyScalar(1 - Math.exp(-dt * 2));
+    if (delta.lengthSq() < 1e-6) return;
+    this.controls.target.add(delta);
+    this.camera.position.add(delta);
+  }
 
   dispose() {
     cancelAnimationFrame(this.frame);
