@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAFE } from "./board";
-import { apply, legalSteps, newGame, RuleError } from "./engine";
+import { apply, legalSteps, NeedDice, newGame, RuleError } from "./engine";
 import { dice, seeded } from "./rng";
 import type { Action, GameState } from "./types";
 
@@ -304,5 +304,34 @@ describe("help points and the end", () => {
     s = play(s, { type: "step", playerId: B, to: SAFE });
     expect(s.status).toBe("finished");
     expect(s.winnerId).toBe(B);
+  });
+});
+
+describe("thrown dice (dice feed)", () => {
+  it("uses the thrown values instead of the RNG and keeps the replay", () => {
+    const s = apply(started(), { type: "roll", playerId: A, dice: [5, 2], replays: ["r1"] }, dice(1, 1));
+    expect(s.turn.stepsLeft).toBe(3);
+    expect(s.lastRoll).toMatchObject({ dice: [5, 2], purpose: "move", replays: ["r1"] });
+  });
+
+  it("asks for the dice it needs before anything is thrown", () => {
+    try {
+      apply(started(), { type: "roll", playerId: A, dice: [] });
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(NeedDice);
+      expect(e).toMatchObject({ count: 2, purpose: "move" });
+    }
+  });
+
+  it("asks for another throw after doubles", () => {
+    expect(() => apply(started(), { type: "roll", playerId: A, dice: [4, 4] })).toThrow(NeedDice);
+    const s = apply(started(), { type: "roll", playerId: A, dice: [4, 4, 6, 1] });
+    expect(s.turn.stepsLeft).toBe(5);
+  });
+
+  it("rejects extra or impossible dice", () => {
+    expect(() => apply(started(), { type: "roll", playerId: A, dice: [5, 2, 3] })).toThrow(RuleError);
+    expect(() => apply(started(), { type: "roll", playerId: A, dice: [7, 2] })).toThrow(RuleError);
   });
 });

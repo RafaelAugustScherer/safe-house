@@ -12,6 +12,19 @@ import {
 
 export class RuleError extends Error {}
 
+/**
+ * Thrown when an action supplies thrown dice but needs more than it was given.
+ * The caller throws `count` more dice and tries again with the longer list.
+ */
+export class NeedDice extends Error {
+  constructor(readonly count: number, readonly purpose: string) {
+    super("needDice");
+  }
+}
+
+/** Dice still to be used by the action being applied (null: roll with the RNG). */
+let feed: number[] | null = null;
+
 const fail = (code: string): never => {
   throw new RuleError(code);
 };
@@ -62,7 +75,11 @@ function log(s: GameState, key: string, params: Record<string, string | number> 
 }
 
 function rollDice(s: GameState, rng: Rng, playerId: string, count: number, purpose: string): number[] {
-  const dice = Array.from({ length: count }, () => die(rng));
+  let dice: number[];
+  if (feed) {
+    if (feed.length < count) throw new NeedDice(count, purpose);
+    dice = feed.splice(0, count);
+  } else dice = Array.from({ length: count }, () => die(rng));
   s.lastRoll = { playerId, dice, purpose, n: (s.lastRoll?.n ?? 0) + 1 };
   return dice;
 }
@@ -393,8 +410,29 @@ function useWeapon(s: GameState, p: Player, id: CardId) {
 
 // ---------------------------------------------------------------- reducer
 
-/** Applies an action to a copy of the state. Throws RuleError when illegal. */
+/**
+ * Applies an action to a copy of the state. Throws RuleError when illegal.
+ * With `a.dice` (thrown physics dice) those values are used instead of the RNG;
+ * NeedDice means more dice must be thrown first.
+ */
 export function apply(prev: GameState, a: Action, rng: Rng = Math.random): GameState {
+  if (a.dice) {
+    if (a.dice.length > 24 || !a.dice.every((d) => Number.isInteger(d) && d >= 1 && d <= 6)) fail("badDice");
+    if (a.replays && (a.replays.length > 8 || a.replays.some((r) => typeof r !== "string" || r.length > 30000))) fail("badDice");
+  }
+  feed = a.dice ? [...a.dice] : null;
+  try {
+    const rollsBefore = prev.lastRoll?.n ?? 0;
+    const s = applyAction(prev, a, rng);
+    if (feed && feed.length) fail("extraDice");
+    if (a.replays && s.lastRoll && s.lastRoll.n !== rollsBefore) s.lastRoll.replays = a.replays;
+    return s;
+  } finally {
+    feed = null;
+  }
+}
+
+function applyAction(prev: GameState, a: Action, rng: Rng): GameState {
   const s: GameState = structuredClone(prev);
   const p = s.players[a.playerId];
   if (!p && a.type !== "join") fail("notInGame");

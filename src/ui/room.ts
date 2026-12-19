@@ -1,11 +1,13 @@
 import { BOXES, COLUMNS, SAFE, cell, type Position } from "../engine/board";
 import { def, weapon, vehicle as vehicleDef, type CardId } from "../engine/cards";
 import {
-  ITEM_LIMIT, RuleError, hasItem, legalDrives, legalSteps, playersNear, rideCandidates, walkieTargets, weaponLimit,
+  ITEM_LIMIT, NeedDice, RuleError, apply, hasItem, legalDrives, legalSteps, playersNear, rideCandidates, walkieTargets, weaponLimit,
 } from "../engine/engine";
 import { PLAYER_COLORS, type Action, type GameState, type Player, type PlayerColor } from "../engine/types";
 import { sendAction, watchRoom } from "../net/rooms";
 import { BoardScene } from "../render/scene";
+import { DICE_LAND_MS } from "../render/dice";
+import { flipNewCards, layoutHand, resetCardFx } from "./cardfx";
 import { CARD_TEXT, ERRORS, T, cardName, describe, langSwitch, wireLangSwitch } from "./i18n";
 import { esc, savedName, saveName, toast } from "./dom";
 
@@ -13,15 +15,22 @@ type Distributive<T> = T extends unknown ? Omit<T, "playerId"> : never;
 
 export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
   const scene = new BoardScene(document.getElementById("scene")!);
+  resetCardFx();
   let state: GameState | null = null;
   let busy = false;
-  let lastRollShown = 0;
+  /** Number of the last roll animated; -1 until the room's first update (old rolls are not replayed). */
+  let lastRollShown = -1;
+  let rollLandsAt = 0;
+  /** Holding physics dice that have not been thrown yet. */
+  let throwing = false;
+  /** This player's own throw is lying on the table, so their next roll needs no replay. */
+  let threw = false;
   let selected: CardId | null = null;
   let tradeFor: { to: string; give: CardId } | null = null;
   const name = (id: string) => state?.players[id]?.name ?? "?";
 
   async function act(a: Distributive<Action>) {
-    if (busy) return;
+    if (busy || throwing) return;
     busy = true;
     try {
       await sendAction(roomId, { ...a, playerId: uid } as Action);
@@ -33,12 +42,77 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
     }
   }
 
+  /** How many dice an action still needs: 0 none, -1 the action is illegal anyway. */
+  function diceNeeded(a: Distributive<Action>): number {
+    try {
+      apply(state!, { ...a, playerId: uid } as Action);
+      return 0;
+    } catch (e) {
+      return e instanceof NeedDice ? e.count : -1;
+    }
+  }
+
+  /**
+   * Actions that may roll: the player throws physics dice first (as in Dream Card Game),
+   * and the faces that land up are sent with the action. Doubles on a move ask for another throw.
+   */
+  function actWithDice(a: Distributive<Action>) {
+    if (busy || throwing || !state) return;
+    const dice: number[] = [];
+    const replays: string[] = [];
+    const next = () => {
+      const need = diceNeeded({ ...a, dice, replays } as Distributive<Action>);
+      if (need <= 0) {
+        throwing = false;
+        throwPrompt(null);
+        if (need === 0 && dice.length) threw = true;
+        act(dice.length ? ({ ...a, dice, replays } as Distributive<Action>) : a);
+        return;
+      }
+      throwing = true;
+      throwPrompt(dice.length ? T.throwAgain : T.throwHelp);
+      scene.holdDice(need, (values, replay) => {
+        dice.push(...values);
+        replays.push(replay);
+        throwPrompt(null);
+        setTimeout(next, 500);
+      });
+    };
+    next();
+  }
+
+  function cancelThrow() {
+    scene.cancelDice();
+    throwing = false;
+    throwPrompt(null);
+  }
+
+  /** The "drag the dice" hint with Throw and Cancel buttons; null hides it. */
+  function throwPrompt(text: string | null) {
+    document.querySelector(".throwprompt")?.remove();
+    if (!text) return;
+    const el = document.createElement("div");
+    el.className = "throwprompt";
+    el.innerHTML = `<span>${esc(text)}</span><button class="primary" data-throw>${T.throwDice}</button><button class="ghost" data-cancel>${T.cancel}</button>`;
+    el.querySelector("[data-throw]")!.addEventListener("click", () => scene.throwDice());
+    el.querySelector("[data-cancel]")!.addEventListener("click", cancelThrow);
+    document.body.appendChild(el);
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (!scene.diceWaiting || (e.target as HTMLElement)?.tagName === "INPUT") return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      scene.throwDice();
+    } else if (e.code === "Escape") cancelThrow();
+  });
+
   scene.onCellClick = (pos: Position) => {
     if (!state) return;
     const phase = state.turn.phase;
     if (phase === "chooseColumn") act({ type: "chooseColumn", column: COLUMNS.indexOf(pos[0] as never) });
     else if (phase === "move") act({ type: "step", to: pos });
-    else if (phase === "vehicle") act({ type: "drive", to: pos });
+    else if (phase === "vehicle") actWithDice({ type: "drive", to: pos });
   };
 
   if (import.meta.env.DEV) Object.assign(window, { __screenOf: (pos: Position) => scene.screenOf(pos) });
@@ -106,6 +180,8 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
         <div id="dice" class="dice"></div>
       </div>`;
     wire(s);
+    flipNewCards(ui);
+    layoutHand(ui);
   }
 
   function playerRow(s: GameState, p: Player) {
@@ -248,10 +324,12 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
     const d = def(id);
     const key = id.split("#")[0];
     const uses = d.kind === "weapon" ? `<span class="uses">${T.usesLeft(2 - (me.weaponUses[id] ?? 0))}</span>` : "";
-    return `<button class="card ${d.kind} ${selected === id ? "sel" : ""} ${discarding ? "discard" : ""}" data-act="card" data-card="${id}" title="${esc(CARD_TEXT[key]?.text ?? "")}">
-      <span class="art" style="background-image:url('${import.meta.env.BASE_URL}assets/cards/${key}.png')"></span>
-      <span class="cname">${cardName(id)}</span>
-      <span class="ctext">${esc(CARD_TEXT[key]?.text ?? "")}</span>${uses}
+    return `<button class="card ${d.kind} ${selected === id ? "sel" : ""} ${discarding ? "discard" : ""}" data-act="card" data-card="${id}" aria-label="${esc(cardName(id))}">
+      <span class="face">
+        <span class="art" style="background-image:url('${import.meta.env.BASE_URL}assets/cards/${key}.png')"></span>
+        <span class="cname">${cardName(id)}</span>
+        <span class="ctext">${esc(CARD_TEXT[key]?.text ?? "")}</span>${uses}
+      </span>
     </button>`;
   }
 
@@ -270,12 +348,12 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
           case "leave":
             act({ type: "leave" }).then(() => (location.hash = "#/"));
             return;
-          case "initRoll": return act({ type: "initRoll" });
-          case "roll": return act({ type: "roll" });
-          case "fight": return act({ type: "fight", weapon: card! });
+          case "initRoll": return actWithDice({ type: "initRoll" });
+          case "roll": return actWithDice({ type: "roll" });
+          case "fight": return actWithDice({ type: "fight", weapon: card! });
           case "map": return act({ type: "useMap" });
           case "heal": return act({ type: "useFirstAid" });
-          case "loot": return act({ type: "loot" });
+          case "loot": return actWithDice({ type: "loot" });
           case "ride": return act({ type: "offerRide", to: to! });
           case "park": return act({ type: "park" });
           case "end":
@@ -308,25 +386,37 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
 
   function showDice(s: GameState) {
     const r = s.lastRoll;
+    if (lastRollShown === -1) lastRollShown = r?.n ?? 0; // opening the room: show, don't replay
     const box = ui.querySelector<HTMLElement>("#dice");
     if (!r || !box) return;
     const faces = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
     const label = `${esc(name(r.playerId))} · ${T.rollPurpose[r.purpose] ?? r.purpose}`;
     if (r.n === lastRollShown) {
-      box.innerHTML = `<div class="dlabel">${label}</div>${r.dice.map((d) => `<span>${faces[d]}</span>`).join("")}`;
+      const inAir = Date.now() < rollLandsAt;
+      box.innerHTML = `<div class="dlabel">${label}</div>${inAir ? "" : r.dice.map((d) => `<span>${faces[d]}</span>`).join("")}`;
       return;
     }
     lastRollShown = r.n;
-    let ticks = 0;
-    const timer = setInterval(() => {
+    const landed = () => {
+      rollLandsAt = 0;
       const el = ui.querySelector<HTMLElement>("#dice");
-      if (!el) return clearInterval(timer);
-      const done = ++ticks > 8;
-      el.classList.toggle("rolling", !done);
-      el.innerHTML = `<div class="dlabel">${label}</div>${r.dice
-        .map((d) => `<span>${faces[done ? d : 1 + Math.floor(Math.random() * 6)]}</span>`)
-        .join("")}`;
-      if (done) clearInterval(timer);
-    }, 70);
+      if (el && lastRollShown === r.n) el.innerHTML = `<div class="dlabel">${label}</div>${r.dice.map((d) => `<span class="landed">${faces[d]}</span>`).join("")}`;
+    };
+    if (r.playerId === uid && threw) {
+      // My own physics dice are already lying on the table
+      threw = false;
+      return landed();
+    }
+    box.innerHTML = `<div class="dlabel">${label}</div>`;
+    if (r.replays?.length) {
+      // Watch the other player's exact throw
+      rollLandsAt = Infinity;
+      scene.playThrows(r.replays, landed);
+      return;
+    }
+    // Rolled without physics dice (e.g. an older client): a quick animated throw
+    scene.rollDice(r.dice, s.players[r.playerId]?.pos ?? null);
+    rollLandsAt = Date.now() + DICE_LAND_MS;
+    setTimeout(landed, DICE_LAND_MS);
   }
 }

@@ -116,6 +116,7 @@ const EN = {
   pickTheirCard: (n: string) => `Pick ${n}'s card to ask for:`, noCards: "No cards.", theyNoCards: "They have no cards.",
   handLabel: (i: number, il: number, w: number, wl: number) => `Items ${i}/${il} · Weapons ${w}/${wl}`,
   clickDrop: "click a card to drop it", usesLeft: (n: number) => `${n} use${n === 1 ? "" : "s"} left`,
+  throwHelp: "Drag the dice and let go, or press Space", throwAgain: "Doubles! Throw again", throwDice: "Throw", cancel: "Cancel",
   rollPurpose: { init: "turn order", move: "move", box: "box", tent: "tent", fight: "fight", pass: "zombie pass" } as Record<string, string>,
   couldNotConnect: "Could not connect",
 };
@@ -159,6 +160,7 @@ const PT: Strings = {
   pickTheirCard: (n) => `Escolha a carta de ${n} que você quer:`, noCards: "Sem cartas.", theyNoCards: "Não tem cartas.",
   handLabel: (i, il, w, wl) => `Itens ${i}/${il} · Armas ${w}/${wl}`,
   clickDrop: "clique em uma carta para descartar", usesLeft: (n) => `${n} uso${n === 1 ? "" : "s"} restante${n === 1 ? "" : "s"}`,
+  throwHelp: "Arraste os dados e solte, ou aperte Espaço", throwAgain: "Dados iguais! Jogue de novo", throwDice: "Jogar", cancel: "Cancelar",
   rollPurpose: { init: "ordem", move: "movimento", box: "caixa", tent: "barraca", fight: "combate", pass: "passar zumbi" },
   couldNotConnect: "Não foi possível conectar",
 };
@@ -170,13 +172,13 @@ const ERR: Record<Lang, Record<string, string>> = {
     notYourTurn: "It's not your turn.", wrongPhase: "You can't do that right now.", columnTaken: "That column is taken.",
     illegalStep: "You can't move there.", illegalDrive: "You can't drive there.", tooFar: "You must be within one space of that survivor.",
     theirHandsFull: "Their hands are full.", handsFull: "That trade would go over a carry limit.", roomFull: "This room is full.",
-    alreadyStarted: "This game has already started.", colorTaken: "That colour is taken.", notCommitted: "Someone else acted first, try again.",
+    alreadyStarted: "This game has already started.", colorTaken: "That colour is taken.", notCommitted: "Someone else acted first, try again.", badDice: "Those dice don't look right, throw again.", extraDice: "The game changed while you threw, try again.",
   },
   pt: {
     notYourTurn: "Não é a sua vez.", wrongPhase: "Você não pode fazer isso agora.", columnTaken: "Essa coluna já foi escolhida.",
     illegalStep: "Você não pode andar para lá.", illegalDrive: "Você não pode dirigir para lá.", tooFar: "Você precisa estar a uma casa desse sobrevivente.",
     theirHandsFull: "As mãos dele estão cheias.", handsFull: "Essa troca passaria do limite de carga.", roomFull: "Esta sala está cheia.",
-    alreadyStarted: "Esta partida já começou.", colorTaken: "Essa cor já foi escolhida.", notCommitted: "Alguém agiu antes, tente de novo.",
+    alreadyStarted: "Esta partida já começou.", colorTaken: "Essa cor já foi escolhida.", notCommitted: "Alguém agiu antes, tente de novo.", badDice: "Esses dados não parecem certos, jogue de novo.", extraDice: "O jogo mudou enquanto você jogava, tente de novo.",
   },
 };
 export const ERRORS = ERR[lang];
