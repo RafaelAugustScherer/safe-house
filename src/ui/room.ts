@@ -6,6 +6,8 @@ import {
 import { PLAYER_COLORS, type Action, type GameState, type Player, type PlayerColor } from "../engine/types";
 import { sendAction, watchRoom } from "../net/rooms";
 import { BoardScene } from "../render/scene";
+import { DICE_LAND_MS } from "../render/dice";
+import { flipNewCards, resetCardFx } from "./cardfx";
 import { CARD_TEXT, ERRORS, T, cardName, describe, langSwitch, wireLangSwitch } from "./i18n";
 import { esc, savedName, saveName, toast } from "./dom";
 
@@ -13,9 +15,11 @@ type Distributive<T> = T extends unknown ? Omit<T, "playerId"> : never;
 
 export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
   const scene = new BoardScene(document.getElementById("scene")!);
+  resetCardFx();
   let state: GameState | null = null;
   let busy = false;
   let lastRollShown = 0;
+  let rollLandsAt = 0;
   let selected: CardId | null = null;
   let tradeFor: { to: string; give: CardId } | null = null;
   const name = (id: string) => state?.players[id]?.name ?? "?";
@@ -106,6 +110,7 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
         <div id="dice" class="dice"></div>
       </div>`;
     wire(s);
+    flipNewCards(ui);
   }
 
   function playerRow(s: GameState, p: Player) {
@@ -313,20 +318,20 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
     const faces = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
     const label = `${esc(name(r.playerId))} · ${T.rollPurpose[r.purpose] ?? r.purpose}`;
     if (r.n === lastRollShown) {
-      box.innerHTML = `<div class="dlabel">${label}</div>${r.dice.map((d) => `<span>${faces[d]}</span>`).join("")}`;
+      const inAir = Date.now() < rollLandsAt;
+      box.innerHTML = `<div class="dlabel">${label}</div>${inAir ? "" : r.dice.map((d) => `<span>${faces[d]}</span>`).join("")}`;
       return;
     }
+    const first = lastRollShown === 0;
     lastRollShown = r.n;
-    let ticks = 0;
-    const timer = setInterval(() => {
+    if (first) return; // don't replay an old roll when opening the room
+    // Dice are thrown on the 3D table; the overlay shows the result once they land.
+    scene.rollDice(r.dice, s.players[r.playerId]?.pos ?? null);
+    rollLandsAt = Date.now() + DICE_LAND_MS;
+    box.innerHTML = `<div class="dlabel">${label}</div>`;
+    setTimeout(() => {
       const el = ui.querySelector<HTMLElement>("#dice");
-      if (!el) return clearInterval(timer);
-      const done = ++ticks > 8;
-      el.classList.toggle("rolling", !done);
-      el.innerHTML = `<div class="dlabel">${label}</div>${r.dice
-        .map((d) => `<span>${faces[done ? d : 1 + Math.floor(Math.random() * 6)]}</span>`)
-        .join("")}`;
-      if (done) clearInterval(timer);
-    }, 70);
+      if (el && lastRollShown === r.n) el.innerHTML = `<div class="dlabel">${label}</div>${r.dice.map((d) => `<span class="landed">${faces[d]}</span>`).join("")}`;
+    }, DICE_LAND_MS);
   }
 }

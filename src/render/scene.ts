@@ -3,6 +3,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BOXES, COLUMNS, RED_TENT, ROWS, SAFE, TENTS, cell, parse, type Cell, type Position } from "../engine/board";
 import type { GameState, PlayerColor } from "../engine/types";
 import { texture } from "./assets";
+import { DiceThrow } from "./dice";
 
 const TILE = 1;
 const GAP = 0.06;
@@ -33,6 +34,16 @@ class Standee extends THREE.Group {
       this.plane.castShadow = true;
       this.remove(placeholder);
       this.add(this.plane);
+    });
+  }
+  /** Replaces the picture (e.g. closed crate → open crate) when that file exists. */
+  swap(path: string) {
+    texture(path).then((t) => {
+      const mat = this.plane?.material as THREE.MeshStandardMaterial | undefined;
+      if (t && mat) {
+        mat.map = t;
+        mat.needsUpdate = true;
+      }
     });
   }
   face(camera: THREE.Camera) {
@@ -86,13 +97,16 @@ function hordePlaceholder() {
 }
 
 function boxPlaceholder() {
-  const m = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.32, 0.42),
-    new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.8 }),
-  );
-  m.position.y = 0.16;
-  m.castShadow = true;
-  return m;
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.8 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.42), mat);
+  body.position.y = 0.14;
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.46), mat.clone());
+  lid.position.y = 0.31;
+  lid.name = "lid";
+  body.castShadow = lid.castShadow = true;
+  g.add(body, lid);
+  return g;
 }
 
 function tentPlaceholder(red: boolean) {
@@ -110,6 +124,29 @@ interface Mover {
   obj: THREE.Object3D;
   target: THREE.Vector3;
   dying?: boolean;
+  /** Spaces still to hop through, oldest first. */
+  path?: THREE.Vector3[];
+  hop?: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; height: number } | null;
+  /** "hop" for survivors, "shamble" (slower, lower) for hordes. */
+  gait?: "hop" | "shamble";
+  /** Seconds since the piece landed, for the squash on landing. */
+  landed?: number;
+}
+
+/** A running animation; returns false when finished. */
+type Tween = (dt: number) => boolean;
+
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+
+/** Makes every material under `obj` fade-able and sets its opacity. */
+function setOpacity(obj: THREE.Object3D, opacity: number) {
+  obj.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      m.transparent = true;
+      m.opacity = opacity;
+    }
+  });
 }
 
 export class BoardScene {
@@ -129,6 +166,8 @@ export class BoardScene {
   private pointer = new THREE.Vector2();
   private clock = new THREE.Clock();
   private frame = 0;
+  private tweens: Tween[] = [];
+  private dice: DiceThrow | null = null;
   onCellClick: (pos: Position) => void = () => {};
 
   constructor(private container: HTMLElement) {
@@ -330,15 +369,18 @@ export class BoardScene {
           st.position.copy(worldOf(pos as Position));
           this.scene.add(st);
           this.standees.push(st);
-          m = { obj: st, target: st.position.clone() };
+          m = { obj: st, target: st.position.clone(), gait: "hop" };
           this.survivors.set(id, m);
         }
         const spread = ids.length > 1 ? 0.22 : 0;
         const angle = (i / ids.length) * Math.PI * 2;
         const safeSpread = pos === SAFE ? new THREE.Vector3((s.order.indexOf(id) - 2) * 0.9, 0, 1.2) : new THREE.Vector3();
-        m.target = worldOf(pos as Position)
-          .add(new THREE.Vector3(Math.cos(angle) * spread, 0, Math.sin(angle) * spread))
-          .add(safeSpread);
+        this.moveTo(
+          m,
+          worldOf(pos as Position)
+            .add(new THREE.Vector3(Math.cos(angle) * spread, 0, Math.sin(angle) * spread))
+            .add(safeSpread),
+        );
         seen.add(id);
       });
     }
@@ -357,12 +399,13 @@ export class BoardScene {
         this.scene.add(st);
         this.standees.push(st);
         this.zombies.set(z, { obj: st, target: st.position.clone() });
+        this.rise(st);
       }
     for (const [c, m] of this.zombies)
       if (!s.zombies.includes(c)) {
         m.dying = true;
         this.zombies.delete(c);
-        this.dyingList.push(m);
+        this.fallOver(m.obj);
       }
 
     // Hordes: match each position to the nearest existing piece
@@ -377,29 +420,178 @@ export class BoardScene {
         st.position.copy(target);
         this.scene.add(st);
         this.standees.push(st);
-        m = { obj: st, target };
+        m = { obj: st, target, gait: "shamble" };
+        this.rise(st);
       }
-      m.target = target;
+      this.moveTo(m, target);
       next.push(m);
     }
     for (const m of remaining) {
       m.dying = true;
-      this.dyingList.push(m);
+      this.fallOver(m.obj);
     }
     this.hordes = next;
 
-    // Opened boxes sink a little and darken
+    // Opened boxes pop their lid and darken (only animate boxes opened while watching)
+    const firstUpdate = !this.seenState;
+    this.seenState = true;
     for (const [c, st] of this.boxes)
       if (s.openedBoxes.includes(c) && !st.userData.opened) {
         st.userData.opened = true;
-        st.scale.setScalar(0.75);
-        st.placeholder.traverse((o) => {
-          if (o instanceof THREE.Mesh) o.material = new THREE.MeshStandardMaterial({ color: 0x4a3420 });
-        });
+        this.openBox(st, firstUpdate);
       }
   }
 
-  private dyingList: Mover[] = [];
+  private seenState = false;
+
+  /** Queues a hop to `target` unless the piece is already there or heading there. */
+  private moveTo(m: Mover, target: THREE.Vector3) {
+    m.target = target;
+    m.path ??= [];
+    const last = m.path.at(-1) ?? m.hop?.to ?? m.obj.position;
+    if (last.distanceTo(target) > 0.01) m.path.push(target.clone());
+  }
+
+  /** Advances a piece along its queued hops. */
+  private stepMover(m: Mover, dt: number) {
+    if (!m.hop && m.path?.length) {
+      const to = m.path.shift()!;
+      const from = m.obj.position.clone().setY(0);
+      const dist = from.distanceTo(to);
+      const shamble = m.gait === "shamble";
+      // Catch up faster when several moves are queued (e.g. after a reconnect)
+      const hurry = m.path.length > 2 ? 0.5 : 1;
+      m.hop = {
+        from, to, t: 0,
+        dur: (shamble ? 0.55 : 0.3) * hurry + Math.min(dist, 6) * (shamble ? 0.12 : 0.07),
+        height: shamble ? 0.08 : 0.22 + Math.min(dist, 4) * 0.05,
+      };
+    }
+    const h = m.hop;
+    if (h) {
+      h.t = Math.min(h.t + dt / h.dur, 1);
+      const e = easeInOut(h.t);
+      m.obj.position.lerpVectors(h.from, h.to, e);
+      m.obj.position.y = Math.sin(h.t * Math.PI) * h.height;
+      if (m.gait === "shamble") m.obj.rotation.z = Math.sin(h.t * Math.PI * 2) * 0.12;
+      if (h.t >= 1) {
+        m.hop = null;
+        m.landed = 0;
+        m.obj.rotation.z = 0;
+      }
+    }
+    // Squash on landing, then spring back
+    if (m.landed !== undefined) {
+      m.landed += dt;
+      const s = Math.exp(-m.landed * 10) * Math.sin(m.landed * 30) * 0.12;
+      m.obj.scale.set(1 + s * 0.5, 1 - s, 1 + s * 0.5);
+      if (m.landed > 0.6) {
+        m.landed = undefined;
+        m.obj.scale.setScalar(1);
+      }
+    }
+  }
+
+  /** New zombies climb up out of the ground. */
+  private rise(obj: THREE.Object3D) {
+    let t = 0;
+    obj.scale.set(1, 0.01, 1);
+    obj.position.y = -0.3;
+    this.tweens.push((dt) => {
+      t = Math.min(t + dt / 0.6, 1);
+      const e = 1 - (1 - t) ** 3;
+      obj.scale.set(1, Math.max(e, 0.01), 1);
+      obj.position.y = -0.3 * (1 - e);
+      obj.rotation.z = Math.sin(t * Math.PI * 3) * 0.15 * (1 - t);
+      return t < 1;
+    });
+  }
+
+  /** A killed zombie (or horde) jolts, tips over backwards, then sinks and fades away. */
+  private fallOver(obj: THREE.Object3D) {
+    let t = 0;
+    const dir = Math.random() < 0.5 ? -1 : 1;
+    const startX = obj.position.x;
+    this.tweens.push((dt) => {
+      t += dt;
+      if (t < 0.15) obj.position.x = startX + Math.sin(t * 90) * 0.04; // hit jolt
+      else if (t < 0.6) {
+        const k = (t - 0.15) / 0.45;
+        obj.position.x = startX;
+        obj.rotation.x = -(k * k) * (Math.PI / 2) * 0.95;
+        obj.rotation.z = dir * k * 0.25;
+      } else if (t < 0.75) obj.position.y = Math.sin(((t - 0.6) / 0.15) * Math.PI) * 0.04; // thud
+      else if (t < 2.2) {
+        const k = (t - 1.2) / 1;
+        if (k > 0) {
+          setOpacity(obj, 1 - k);
+          obj.position.y = -k * 0.15;
+        }
+      } else {
+        this.scene.remove(obj);
+        this.standees = this.standees.filter((st) => st !== obj);
+        return false;
+      }
+      return true;
+    });
+  }
+
+  /** Crate lid pops up, flips aside and fades; the crate darkens and shows its open picture. */
+  private openBox(st: Standee, instant: boolean) {
+    const lid = st.placeholder.getObjectByName("lid");
+    const darken = () => {
+      st.placeholder.traverse((o) => {
+        if (o instanceof THREE.Mesh && o !== lid) o.material = new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 0.9 });
+      });
+      st.swap("pieces/box-open.png");
+    };
+    if (instant) {
+      if (lid) lid.visible = false;
+      return darken();
+    }
+    let t = 0;
+    let swapped = false;
+    this.tweens.push((dt) => {
+      t += dt;
+      // Anticipation squash, then pop
+      const sq = t < 0.15 ? Math.sin((t / 0.15) * Math.PI) * 0.15 : Math.exp(-(t - 0.15) * 8) * Math.sin((t - 0.15) * 25) * 0.1;
+      st.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
+      if (t > 0.15 && !swapped) {
+        swapped = true;
+        darken();
+      }
+      if (lid && t > 0.15) {
+        const k = Math.min((t - 0.15) / 0.7, 1);
+        lid.position.set(k * 0.35, 0.31 + Math.sin(k * Math.PI) * 0.45, 0);
+        lid.rotation.z = -k * Math.PI * 1.2;
+        setOpacity(lid, 1 - Math.max(0, k - 0.6) / 0.4);
+        if (k >= 1) lid.visible = false;
+      }
+      if (t > 1) {
+        st.scale.setScalar(1);
+        return false;
+      }
+      return true;
+    });
+  }
+
+  /** Throws 3D dice onto the table next to `pos` (or the board centre), landing on `values`. */
+  rollDice(values: number[], pos: Position | null) {
+    this.dice?.clear();
+    const at = pos ? worldOf(pos) : new THREE.Vector3();
+    if (pos === SAFE) at.z += 1.6;
+    at.x += at.x > 0 ? -0.8 : 0.8; // beside the piece, toward the middle of the board
+    const toCam = this.camera.position.clone().sub(at);
+    const d = new DiceThrow(values, at, toCam);
+    this.scene.add(d.group);
+    this.dice = d;
+    this.tweens.push((dt) => {
+      d.tick(dt);
+      if (d.done) this.scene.remove(d.group);
+      if (this.dice === d && d.done) this.dice = null;
+      return !d.done;
+    });
+  }
 
   setHighlights(cells: Position[], kind: HighlightKind) {
     for (const h of this.highlights) this.scene.remove(h);
@@ -456,21 +648,8 @@ export class BoardScene {
     this.frame = requestAnimationFrame(this.loop);
     const dt = Math.min(this.clock.getDelta(), 0.1);
     const t = this.clock.elapsedTime;
-    const k = 1 - Math.exp(-dt * 8);
-    for (const m of [...this.survivors.values(), ...this.hordes]) {
-      const moving = m.obj.position.distanceTo(m.target) > 0.02;
-      m.obj.position.lerp(m.target, k);
-      m.obj.position.y = moving ? Math.abs(Math.sin(t * 14)) * 0.12 : 0;
-    }
-    this.dyingList = this.dyingList.filter((m) => {
-      m.obj.scale.multiplyScalar(1 - dt * 3);
-      m.obj.position.y -= dt * 0.5;
-      if (m.obj.scale.x < 0.05) {
-        this.scene.remove(m.obj);
-        return false;
-      }
-      return true;
-    });
+    for (const m of [...this.survivors.values(), ...this.hordes]) this.stepMover(m, dt);
+    this.tweens = this.tweens.filter((tw) => tw(dt));
     for (const h of this.highlights) (h.material as THREE.MeshBasicMaterial).opacity = 0.3 + Math.sin(t * 4) * 0.15;
     for (const st of this.standees) st.face(this.camera);
     this.controls.update();
