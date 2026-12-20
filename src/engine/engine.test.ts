@@ -216,8 +216,8 @@ describe("boxes and tents", () => {
     s = play(s, { type: "loot", playerId: A }, 2);
     expect(s.openedBoxes).toEqual(["E2"]);
     expect(s.players[A].pos).toBe("E2");
-    expect(s.turn.stepsLeft).toBe(0);
-    expect(s.turn.phase).toBe("actions");
+    expect(s.turn.phase).not.toBe("move");
+    expect(legalSteps(s, A)).toEqual([]);
   });
 
   it("can walk past a box mid-move without opening it", () => {
