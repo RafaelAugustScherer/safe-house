@@ -106,6 +106,8 @@ const EN = {
   hideMap: "🗺 Hide with the Map", boxTitle: "A supply box", boxHelp: "1-3 item, 4-6 weapon.",
   crowbarQuiet: " Your crowbar keeps it quiet.", noisy: " Without a crowbar it makes noise!", openBox: "📦 Open the box",
   tentTitle: "A tent", tentHelp: "1-2 item, 3 zombie, 4-5 weapon, 6 vehicle.", searchTent: "⛺ Search the tent",
+  walkOn: (n: number) => `👣 Walk on (${n} left)`, openEndsMove: "Opening it ends your move.",
+  monsterWaits: "The zombie next to you comes after.",
   rideTo: (n: string) => `Offer a ride to ${n}`,
   driveHelp: (p: number) => `Click a highlighted space. Driving through a zombie needs 1-${p} on a die or you get infected.`,
   passengers: "Passengers", stopHere: "Stop here", tooMuch: "Too much to carry",
@@ -150,6 +152,8 @@ const PT: Strings = {
   hideMap: "🗺 Esconder-se com o Mapa", boxTitle: "Uma caixa de suprimentos", boxHelp: "1-3 item, 4-6 arma.",
   crowbarQuiet: " Seu pé de cabra evita o barulho.", noisy: " Sem pé de cabra, faz barulho!", openBox: "📦 Abrir a caixa",
   tentTitle: "Uma barraca", tentHelp: "1-2 item, 3 zumbi, 4-5 arma, 6 veículo.", searchTent: "⛺ Revistar a barraca",
+  walkOn: (n) => `👣 Seguir andando (${n} restante${n === 1 ? "" : "s"})`, openEndsMove: "Abrir encerra o seu movimento.",
+  monsterWaits: "O zumbi ao seu lado vem depois.",
   rideTo: (n) => `Oferecer carona a ${n}`,
   driveHelp: (p) => `Clique em uma casa destacada. Passar por um zumbi exige 1-${p} em um dado, senão você é infectado.`,
   passengers: "Passageiros", stopHere: "Parar aqui", tooMuch: "Carga demais",
@@ -170,13 +174,13 @@ export const T: Strings = lang === "pt" ? PT : EN;
 const ERR: Record<Lang, Record<string, string>> = {
   en: {
     notYourTurn: "It's not your turn.", wrongPhase: "You can't do that right now.", columnTaken: "That column is taken.",
-    illegalStep: "You can't move there.", illegalDrive: "You can't drive there.", tooFar: "You must be within one space of that survivor.",
+    illegalStep: "You can't move there.", mustOpen: "You have no spaces left to walk on.", illegalDrive: "You can't drive there.", tooFar: "You must be within one space of that survivor.",
     theirHandsFull: "Their hands are full.", handsFull: "That trade would go over a carry limit.", roomFull: "This room is full.",
     alreadyStarted: "This game has already started.", colorTaken: "That colour is taken.", notCommitted: "Someone else acted first, try again.", badDice: "Those dice don't look right, throw again.", extraDice: "The game changed while you threw, try again.",
   },
   pt: {
     notYourTurn: "Não é a sua vez.", wrongPhase: "Você não pode fazer isso agora.", columnTaken: "Essa coluna já foi escolhida.",
-    illegalStep: "Você não pode andar para lá.", illegalDrive: "Você não pode dirigir para lá.", tooFar: "Você precisa estar a uma casa desse sobrevivente.",
+    illegalStep: "Você não pode andar para lá.", mustOpen: "Você não tem mais casas para seguir andando.", illegalDrive: "Você não pode dirigir para lá.", tooFar: "Você precisa estar a uma casa desse sobrevivente.",
     theirHandsFull: "As mãos dele estão cheias.", handsFull: "Essa troca passaria do limite de carga.", roomFull: "Esta sala está cheia.",
     alreadyStarted: "Esta partida já começou.", colorTaken: "Essa cor já foi escolhida.", notCommitted: "Alguém agiu antes, tente de novo.", badDice: "Esses dados não parecem certos, jogue de novo.", extraDice: "O jogo mudou enquanto você jogava, tente de novo.",
   },

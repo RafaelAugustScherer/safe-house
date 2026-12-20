@@ -143,6 +143,16 @@ export function legalSteps(s: GameState, playerId: string): Position[] {
   );
 }
 
+/** Whether the player on an unopened box or tent may walk on without opening it. */
+export function canPassBy(s: GameState, playerId: string): boolean {
+  const p = s.players[playerId];
+  if (s.turn.phase !== "loot" || s.turn.playerId !== playerId) return false;
+  return s.turn.stepsLeft > 0 && legalStepsRaw(s, p).length > 0;
+}
+
+/** Opening a box or searching a tent mid-move stops the survivor there (Rafael, 2026-12-20). */
+const OPENING_ENDS_MOVE = true;
+
 export function legalDrives(s: GameState, playerId: string): Position[] {
   const p = s.players[playerId];
   const v = s.turn.vehicle;
@@ -330,12 +340,15 @@ function legalStepsRaw(s: GameState, p: Player) {
   return out;
 }
 
+function lootableHere(s: GameState, p: Player) {
+  if (!isCell(p.pos)) return false;
+  const here = p.pos;
+  return (BOXES.includes(here) && !s.openedBoxes.includes(here)) || (TENTS.includes(here) && !p.searchedTents.includes(here));
+}
+
 function afterMove(s: GameState) {
   const p = current(s);
-  const here = p.pos as Cell;
-  const box = BOXES.includes(here) && !s.openedBoxes.includes(here);
-  const tent = TENTS.includes(here) && !p.searchedTents.includes(here);
-  if (box || tent) s.turn.phase = "loot";
+  if (lootableHere(s, p)) s.turn.phase = "loot";
   else {
     s.turn.resume = "actions";
     proceed(s);
@@ -561,6 +574,16 @@ function applyAction(prev: GameState, a: Action, rng: Rng): GameState {
       s.turn.visited.push(a.to);
       s.turn.resume = "move";
       addAdjacentThreats(s, p);
+      // A box or tent comes before any fight: open it first, or walk on and fight.
+      if (lootableHere(s, p)) s.turn.phase = "loot";
+      else resolveThreats(s);
+      return s;
+    }
+
+    case "passBy": {
+      mustBeCurrent(s, a, "loot");
+      if (!canPassBy(s, p.id)) fail("mustOpen");
+      s.turn.resume = "move";
       resolveThreats(s);
       return s;
     }
@@ -615,7 +638,8 @@ function applyAction(prev: GameState, a: Action, rng: Rng): GameState {
     case "loot": {
       mustBeCurrent(s, a, "loot");
       const here = p.pos as Cell;
-      s.turn.resume = "actions";
+      if (OPENING_ENDS_MOVE) s.turn.stepsLeft = 0;
+      s.turn.resume = s.turn.stepsLeft > 0 ? "move" : "actions";
       if (BOXES.includes(here) && !s.openedBoxes.includes(here)) {
         s.openedBoxes.push(here);
         const [d] = rollDice(s, rng, p.id, 1, "box");
