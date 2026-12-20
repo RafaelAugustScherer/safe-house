@@ -184,6 +184,23 @@ export function walkieTargets(s: GameState, playerId: string): Player[] {
     );
 }
 
+/**
+ * Whether the current player still has an optional action to take in the "actions" phase:
+ * heal with First Aid, call for a Walkie-talkie lift, or give or trade a card with a survivor nearby.
+ * When none is left the turn ends by itself.
+ */
+export function hasOptionalActions(s: GameState, playerId: string): boolean {
+  const p = s.players[playerId];
+  if (p.infected && hasItem(p, "firstAid")) return true;
+  if (walkieTargets(s, playerId).length) return true;
+  const mine = [...p.items, ...p.weapons];
+  return playersNear(s, playerId).some((o) => {
+    const theirs = [...o.items, ...o.weapons];
+    if (mine.some((c) => fitsAfter(o, c, null))) return true;
+    return mine.some((give) => theirs.some((take) => fitsAfter(p, take, give) && fitsAfter(o, give, take)));
+  });
+}
+
 function fitsAfter(p: Player, gain: CardId | null, lose: CardId | null) {
   const items = [...p.items];
   const weapons = [...p.weapons];
@@ -319,7 +336,15 @@ function proceed(s: GameState) {
       // "actions": over the carry limit means discarding first.
       s.turn.phase = overLimit(p) ? "discard" : "actions";
       s.turn.resume = "actions";
+      endTurnIfNothingLeft(s);
   }
+}
+
+function endTurnIfNothingLeft(s: GameState) {
+  if (s.status !== "playing" || s.turn.phase !== "actions") return;
+  if (hasOptionalActions(s, s.turn.playerId)) return;
+  log(s, "autoEnd", { player: s.turn.playerId });
+  nextTurn(s);
 }
 
 function legalStepsRaw(s: GameState, p: Player) {
@@ -664,6 +689,7 @@ function applyAction(prev: GameState, a: Action, rng: Rng): GameState {
       p.infected = 0;
       log(s, "healed", { player: p.id });
       if (s.turn.phase === "discard") proceed(s);
+      else endTurnIfNothingLeft(s);
       return s;
     }
 
@@ -726,7 +752,10 @@ function applyAction(prev: GameState, a: Action, rng: Rng): GameState {
       s.turn.offer = null;
       s.turn.phase = s.turn.resume;
       log(s, a.accept ? "accepted" : "declined", { player: p.id, type: o.type });
-      if (!a.accept) return s;
+      if (!a.accept) {
+        endTurnIfNothingLeft(s);
+        return s;
+      }
       if (o.type === "ride") {
         s.turn.vehicle!.passengers.push(p.id);
         from.helpPoints += 1;
@@ -742,6 +771,7 @@ function applyAction(prev: GameState, a: Action, rng: Rng): GameState {
         }
         delete from.weaponUses[o.give];
         delete p.weaponUses[o.take];
+        endTurnIfNothingLeft(s);
       } else if (o.type === "walkie") {
         p.helpPoints += 1;
         s.turn.usedWalkie = true;

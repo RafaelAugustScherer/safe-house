@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAFE } from "./board";
-import { apply, legalSteps, NeedDice, newGame, RuleError } from "./engine";
+import { apply, hasOptionalActions, legalSteps, NeedDice, newGame, RuleError } from "./engine";
 import { dice, seeded } from "./rng";
 import type { Action, GameState } from "./types";
 
@@ -178,12 +178,63 @@ describe("zombies", () => {
     s = play(s, { type: "endTurn", playerId: B });
     expect(s.players[A].infected).toBe(1);
     s = play(s, { type: "roll", playerId: A }, 1, 2);
-    s = play(s, { type: "step", playerId: A, to: "D1" });
-    s = play(s, { type: "endTurn", playerId: A });
+    s = play(s, { type: "step", playerId: A, to: "D1" }); // nobody near and no First Aid: the turn ends by itself
     s = play(s, { type: "roll", playerId: B }, 1, 2);
     s = play(s, { type: "step", playerId: B, to: "G1" });
-    s = play(s, { type: "endTurn", playerId: B });
     expect(s.players[A].deaths).toBe(1);
+  });
+});
+
+describe("ending the turn by itself", () => {
+  it("passes the turn when the move ends with nothing left to do", () => {
+    let s = started();
+    s.zombies = [];
+    s.hordes = [];
+    s.players[B].pos = "I0";
+    s = play(s, { type: "roll", playerId: A }, 2, 3);
+    s = play(s, { type: "step", playerId: A, to: "E1" });
+    expect(s.turn).toMatchObject({ playerId: B, phase: "roll" });
+    expect(s.log.at(-1)).toMatchObject({ key: "autoEnd", params: { player: A } });
+  });
+
+  it("waits while a survivor nearby can be given a card", () => {
+    let s = started();
+    s.zombies = [];
+    s.hordes = [];
+    s = play(s, { type: "roll", playerId: A }, 2, 3);
+    s = play(s, { type: "step", playerId: A, to: "E1" });
+    expect(s.turn).toMatchObject({ playerId: A, phase: "actions" });
+    expect(hasOptionalActions(s, A)).toBe(true);
+  });
+
+  it("waits for an infected survivor to use First Aid, then passes the turn", () => {
+    let s = started();
+    s.zombies = [];
+    s.hordes = [];
+    s.players[B].pos = "I0";
+    s.players[A].infected = 2;
+    s.players[A].items = [s.decks.item.find((c) => c.startsWith("firstAid#"))!];
+    s.decks.item = s.decks.item.filter((c) => c !== s.players[A].items[0]);
+    s = play(s, { type: "roll", playerId: A }, 2, 3);
+    s = play(s, { type: "step", playerId: A, to: "E1" });
+    expect(s.turn).toMatchObject({ playerId: A, phase: "actions" });
+    s = play(s, { type: "useFirstAid", playerId: A });
+    expect(s.players[A].infected).toBe(0);
+    expect(s.turn).toMatchObject({ playerId: B, phase: "roll" });
+  });
+
+  it("passes the turn once a nearby survivor's hands are full and nothing can be traded", () => {
+    let s = started();
+    s.zombies = [];
+    s.hordes = [];
+    s.players[B].items = [];
+    s.players[B].weapons = [];
+    s.players[B].weaponUses = {};
+    s = play(s, { type: "roll", playerId: A }, 2, 3);
+    s = play(s, { type: "step", playerId: A, to: "E1" });
+    expect(s.turn).toMatchObject({ playerId: A, phase: "actions" });
+    s = play(s, { type: "give", playerId: A, to: B, card: s.players[A].weapons[0] });
+    expect(s.turn).toMatchObject({ playerId: B, phase: "roll" });
   });
 });
 
@@ -239,7 +290,7 @@ describe("boxes and tents", () => {
     s = play(s, { type: "loot", playerId: A }, 4);
     expect(s.turn.phase).toBe("discard");
     s = play(s, { type: "discard", playerId: A, card: s.players[A].weapons[0] });
-    expect(s.turn.phase).toBe("actions");
+    expect(s.turn).toMatchObject({ playerId: B, phase: "roll" }); // nothing left to do
   });
 
   it("a tent roll of 6 gives a vehicle that must be used right away", () => {
