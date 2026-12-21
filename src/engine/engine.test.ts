@@ -205,7 +205,7 @@ describe("hordes", () => {
 });
 
 describe("boxes and tents", () => {
-  it("can stop mid-move to open a box, which ends the move", () => {
+  it("can open a box mid-move and walk on with the spaces left", () => {
     let s = started();
     s.players[A].pos = "E1";
     s.zombies = [];
@@ -215,9 +215,35 @@ describe("boxes and tents", () => {
     expect(canPassBy(s, A)).toBe(true);
     s = play(s, { type: "loot", playerId: A }, 2);
     expect(s.openedBoxes).toEqual(["E2"]);
-    expect(s.players[A].pos).toBe("E2");
-    expect(s.turn.phase).not.toBe("move");
-    expect(legalSteps(s, A)).toEqual([]);
+    expect(s.turn).toMatchObject({ phase: "move", stepsLeft: 2 });
+    s = play(s, { type: "step", playerId: A, to: "E3" });
+    expect(s.turn).toMatchObject({ phase: "move", stepsLeft: 1 });
+  });
+
+  it("drops a card first when a box mid-move fills the hands, then walks on", () => {
+    let s = started();
+    s.players[A].pos = "E1";
+    s.zombies = [];
+    s = play(s, { type: "roll", playerId: A }, 2, 5);
+    s = play(s, { type: "step", playerId: A, to: "E2" });
+    s = play(s, { type: "loot", playerId: A }, 5);
+    expect(s.turn.phase).toBe("discard");
+    s = play(s, { type: "discard", playerId: A, card: s.players[A].weapons[0] });
+    expect(s.turn).toMatchObject({ phase: "move", stepsLeft: 2 });
+  });
+
+  it("fights the zombie after opening mid-move, then walks on", () => {
+    let s = started();
+    s.players[A].pos = "E1";
+    s.zombies = ["F3"];
+    s.players[A].weapons = ["m1#1"];
+    s.players[A].weaponUses = { "m1#1": 0 };
+    s = play(s, { type: "roll", playerId: A }, 2, 5);
+    s = play(s, { type: "step", playerId: A, to: "E2" });
+    s = play(s, { type: "loot", playerId: A }, 2);
+    expect(s.turn.phase).toBe("combat");
+    s = play(s, { type: "fight", playerId: A, weapon: "m1#1" }, 1, 6);
+    expect(s.turn).toMatchObject({ phase: "move", stepsLeft: 2 });
   });
 
   it("can walk past a box mid-move without opening it", () => {

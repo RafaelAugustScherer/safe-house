@@ -262,7 +262,7 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
       case "loot": {
         const box = BOXES.includes(me.pos as string) && !s.openedBoxes.includes(me.pos as string);
         const walkOn = canPassBy(s, uid);
-        const notes = [walkOn ? T.openEndsMove : "", t.threats.length ? T.monsterWaits : ""].filter(Boolean).join(" ");
+        const notes = [walkOn ? T.openKeepsMove : "", t.threats.length ? T.monsterWaits : ""].filter(Boolean).join(" ");
         const extra = `${notes ? `<p class="muted">${notes}</p>` : ""}${walkOn ? `<button data-act="passBy">${T.walkOn(t.stepsLeft)}</button>` : ""}`;
         return box
           ? `<h3>${T.boxTitle}</h3><p>${T.boxHelp}${hasItem(me, "crowbar") ? T.crowbarQuiet : T.noisy}</p><button class="primary" data-act="loot">${T.openBox}</button>${extra}`

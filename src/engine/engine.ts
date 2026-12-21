@@ -150,9 +150,6 @@ export function canPassBy(s: GameState, playerId: string): boolean {
   return s.turn.stepsLeft > 0 && legalStepsRaw(s, p).length > 0;
 }
 
-/** Opening a box or searching a tent mid-move stops the survivor there (Rafael, 2026-12-20). */
-const OPENING_ENDS_MOVE = true;
-
 export function legalDrives(s: GameState, playerId: string): Position[] {
   const p = s.players[playerId];
   const v = s.turn.vehicle;
@@ -315,7 +312,8 @@ function proceed(s: GameState) {
   const p = current(s);
   switch (s.turn.resume) {
     case "move":
-      if (s.turn.stepsLeft > 0 && legalStepsRaw(s, p).length > 0) s.turn.phase = "move";
+      if (overLimit(p)) s.turn.phase = "discard";
+      else if (s.turn.stepsLeft > 0 && legalStepsRaw(s, p).length > 0) s.turn.phase = "move";
       else afterMove(s);
       return;
     case "vehicle":
@@ -638,7 +636,7 @@ function applyAction(prev: GameState, a: Action, rng: Rng): GameState {
     case "loot": {
       mustBeCurrent(s, a, "loot");
       const here = p.pos as Cell;
-      if (OPENING_ENDS_MOVE) s.turn.stepsLeft = 0;
+      // The survivor keeps the spaces left and walks on afterwards (Rafael, 2026-12-21).
       s.turn.resume = s.turn.stepsLeft > 0 ? "move" : "actions";
       if (BOXES.includes(here) && !s.openedBoxes.includes(here)) {
         s.openedBoxes.push(here);
