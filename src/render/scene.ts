@@ -6,6 +6,7 @@ import type { GameState, LogEntry, PlayerColor, Threat } from "../engine/types";
 import { texture } from "./assets";
 import { DiceThrow } from "./dice";
 import { PhysicsDice } from "./physicsDice";
+import { OPEN_LID, campTentModel, crateModel, jitter, redTentModel, setInkResolution } from "./props";
 import { after, confetti, gunshot, setGlow, setOpacity, slash, vehicleModel, type Tween } from "./fx";
 
 const TILE = 1;
@@ -103,30 +104,6 @@ function hordePlaceholder() {
   return g;
 }
 
-function boxPlaceholder() {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.8 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.42), mat);
-  body.position.y = 0.14;
-  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.46), mat.clone());
-  lid.position.y = 0.31;
-  lid.name = "lid";
-  body.castShadow = lid.castShadow = true;
-  g.add(body, lid);
-  return g;
-}
-
-function tentPlaceholder(red: boolean) {
-  const m = new THREE.Mesh(
-    new THREE.ConeGeometry(red ? 0.48 : 0.38, red ? 0.7 : 0.55, 4),
-    new THREE.MeshStandardMaterial({ color: red ? 0xb71c1c : 0x35695a, roughness: 0.7 }),
-  );
-  m.position.y = red ? 0.35 : 0.275;
-  m.rotation.y = Math.PI / 4;
-  m.castShadow = true;
-  return m;
-}
-
 interface Mover {
   obj: THREE.Object3D;
   target: THREE.Vector3;
@@ -155,7 +132,7 @@ export class BoardScene {
   private survivors = new Map<string, Mover>();
   private zombies = new Map<Cell, Mover>();
   private hordes: Mover[] = [];
-  private boxes = new Map<Cell, Standee>();
+  private boxes = new Map<Cell, THREE.Group>();
   private standees: Standee[] = [];
   private highlights: THREE.Mesh[] = [];
   private highlightCells: Position[] = [];
@@ -329,20 +306,19 @@ export class BoardScene {
     });
     s.add(house);
 
-    // Boxes and tents
+    // Boxes and tents: real 3D props in the comic style
     for (const b of BOXES) {
-      const st = new Standee("pieces/box.png", 0.7, 0.7, boxPlaceholder());
-      st.position.copy(worldOf(b));
-      s.add(st);
-      this.boxes.set(b, st);
-      this.standees.push(st);
+      const crate = crateModel();
+      crate.position.copy(worldOf(b));
+      crate.rotation.y = jitter(b, 0.3);
+      s.add(crate);
+      this.boxes.set(b, crate);
     }
     for (const t of TENTS) {
-      const red = t === RED_TENT;
-      const st = new Standee(red ? "pieces/red-tent.png" : "pieces/tent.png", red ? 1 : 0.8, red ? 1 : 0.8, tentPlaceholder(red));
-      st.position.copy(worldOf(t));
-      s.add(st);
-      this.standees.push(st);
+      const tent = t === RED_TENT ? redTentModel() : campTentModel();
+      tent.position.copy(worldOf(t));
+      tent.rotation.y = t === RED_TENT ? 0 : jitter(t, 0.25);
+      s.add(tent);
     }
   }
 
@@ -853,39 +829,30 @@ export class BoardScene {
     });
   }
 
-  /** Crate lid pops up, flips aside and fades; the crate darkens and shows its open picture. */
-  private openBox(st: Standee, instant: boolean) {
-    const lid = st.placeholder.getObjectByName("lid");
-    const darken = () => {
-      st.placeholder.traverse((o) => {
-        if (o instanceof THREE.Mesh && o !== lid) o.material = new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 0.9 });
-      });
-      st.swap("pieces/box-open.png");
+  /** Crate lid pops up, flips over and lands leaning against the crate's side. */
+  private openBox(crate: THREE.Group, instant: boolean) {
+    const lid = crate.getObjectByName("lid");
+    if (!lid) return;
+    const startY = lid.position.y;
+    const rest = () => {
+      lid.position.set(OPEN_LID.x, OPEN_LID.y, 0);
+      lid.rotation.set(0, 0, OPEN_LID.rotZ);
     };
-    if (instant) {
-      if (lid) lid.visible = false;
-      return darken();
-    }
+    if (instant) return rest();
     let t = 0;
-    let swapped = false;
     this.tweens.push((dt) => {
       t += dt;
       // Anticipation squash, then pop
       const sq = t < 0.15 ? Math.sin((t / 0.15) * Math.PI) * 0.15 : Math.exp(-(t - 0.15) * 8) * Math.sin((t - 0.15) * 25) * 0.1;
-      st.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
-      if (t > 0.15 && !swapped) {
-        swapped = true;
-        darken();
+      crate.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
+      if (t > 0.15) {
+        const k = easeInOut(Math.min((t - 0.15) / 0.6, 1));
+        lid.position.set(k * OPEN_LID.x, startY + (OPEN_LID.y - startY) * k + Math.sin(k * Math.PI) * 0.45, 0);
+        lid.rotation.z = k * (OPEN_LID.rotZ - Math.PI * 2);
       }
-      if (lid && t > 0.15) {
-        const k = Math.min((t - 0.15) / 0.7, 1);
-        lid.position.set(k * 0.35, 0.31 + Math.sin(k * Math.PI) * 0.45, 0);
-        lid.rotation.z = -k * Math.PI * 1.2;
-        setOpacity(lid, 1 - Math.max(0, k - 0.6) / 0.4);
-        if (k >= 1) lid.visible = false;
-      }
-      if (t > 1) {
-        st.scale.setScalar(1);
+      if (t > 0.9) {
+        crate.scale.setScalar(1);
+        rest();
         return false;
       }
       return true;
@@ -1026,6 +993,7 @@ export class BoardScene {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
+    setInkResolution(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   };
