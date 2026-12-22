@@ -200,6 +200,7 @@ export class BoardScene {
     moon.position.set(-6, 14, 6);
     moon.castShadow = true;
     moon.shadow.mapSize.set(2048, 2048);
+    moon.shadow.normalBias = 0.03;
     Object.assign(moon.shadow.camera, { left: -10, right: 10, top: 12, bottom: -12 });
     s.add(moon);
     const glow = new THREE.PointLight(0xffb060, 16, 9);

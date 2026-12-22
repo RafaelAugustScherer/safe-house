@@ -118,7 +118,7 @@ function crateWall(face: THREE.Material, frame: THREE.Material) {
   rail(0.06, CRATE, -CRATE / 2 + 0.03, CRATE / 2);
   rail(0.06, CRATE, CRATE / 2 - 0.03, CRATE / 2);
   const span = Math.hypot(CRATE - 0.12, CRATE - 0.12);
-  const brace = plank(span, 0.055, WALL * 1.4, frame);
+  const brace = plank(span, 0.055, WALL * 1.2, frame);
   brace.position.set(0, CRATE / 2, WALL * 0.6);
   brace.rotation.z = Math.PI / 4;
   g.add(brace);
@@ -161,7 +161,8 @@ export function crateModel(): THREE.Group {
   const boards = 3;
   const bw = (CRATE + 0.03) / boards;
   for (let i = 0; i < boards; i++) {
-    const b = plank(bw - 0.012, 0.035, CRATE + 0.03, face);
+    const b = plank(CRATE + 0.03, 0.035, bw - 0.012, face);
+    b.rotation.y = Math.PI / 2;
     b.position.x = -CRATE / 2 - 0.015 + bw * i + bw / 2;
     lid.add(b);
   }
@@ -178,7 +179,7 @@ export function crateModel(): THREE.Group {
   return crate;
 }
 
-/** Leans the crate's lid against its side, the way an opened crate is left. */
+/** Pose that leans the crate's lid against its side, the way an opened crate is left. */
 export const OPEN_LID = { x: CRATE / 2 + 0.1, y: 0.24, rotZ: -1.25 };
 
 interface TentLook {
@@ -201,11 +202,13 @@ function tentModel(look: TentLook): THREE.Group {
   const half = width / 2;
   const slope = Math.hypot(half, height);
   const tilt = Math.atan2(height, half);
+  const panels: THREE.Mesh[] = [];
   for (const side of [-1, 1]) {
     const panel = plank(slope, 0.016, length, canvas);
     panel.position.set((side * half) / 2, height / 2, 0);
     panel.rotation.z = -side * tilt;
     tent.add(panel);
+    panels.push(panel);
     const hem = plank(0.02, 0.03, length + 0.02, trim);
     hem.position.set(side * (half - 0.004), 0.015, 0);
     tent.add(hem);
@@ -233,13 +236,15 @@ function tentModel(look: TentLook): THREE.Group {
   inside.userData.noInk = true;
   tent.add(inside);
 
+  // Door flaps folded back flat against the front, hinged on the slanted door edge
   for (const side of [-1, 1]) {
-    const dw = half * 0.55;
-    const flapShape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(side * dw * 0.9, 0), new THREE.Vector2(0, height * 0.68)]);
+    const flapShape = new THREE.Shape([
+      new THREE.Vector2(side * half * 0.55, 0.002),
+      new THREE.Vector2(side * half * 0.8, 0.002),
+      new THREE.Vector2(0, height * 0.72),
+    ]);
     const flap = new THREE.Mesh(new THREE.ShapeGeometry(flapShape), trim);
-    flap.position.set(side * dw, 0.002, length / 2 + 0.004);
-    flap.rotation.y = side * 0.9;
-    flap.castShadow = true;
+    flap.position.z = length / 2 + 0.006;
     tent.add(flap);
   }
 
@@ -254,17 +259,15 @@ function tentModel(look: TentLook): THREE.Group {
     const white = toon(0xf4efe6);
     const arm = Math.min(slope, length) * 0.42;
     const thick = arm * 0.32;
-    const crossAt = (parent: THREE.Object3D, x: number, y: number, z: number, flat: boolean) => {
-      for (const [w, h] of [[arm, thick], [thick, arm]]) {
-        const bar = new THREE.Mesh(new THREE.PlaneGeometry(w, h), white);
-        if (flat) bar.rotation.x = -Math.PI / 2;
-        bar.position.set(x, y, z);
-        bar.userData.noInk = true;
-        parent.add(bar);
-      }
-    };
-    for (const panel of tent.children.filter((c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.BoxGeometry && c.material === canvas)) {
-      crossAt(panel, 0, 0.0095, 0, true);
+    const a = arm / 2;
+    const b = thick / 2;
+    const outline = [[-b, -a], [b, -a], [b, -b], [a, -b], [a, b], [b, b], [b, a], [-b, a], [-b, b], [-a, b], [-a, -b], [-b, -b]];
+    const crossGeo = new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))));
+    for (const panel of panels) {
+      const cross = new THREE.Mesh(crossGeo, white);
+      cross.rotation.x = -Math.PI / 2;
+      cross.position.y = 0.011;
+      panel.add(cross);
     }
   }
 
