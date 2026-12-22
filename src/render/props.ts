@@ -10,9 +10,10 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
  * art of the cards and pieces.
  */
 
-const ink = new LineMaterial({ color: 0x14100c, linewidth: 2.6 });
+/** Ink width is in board units, so lines thin out with distance instead of swallowing small models. */
+const ink = new LineMaterial({ color: 0x14100c, linewidth: 0.011, worldUnits: true });
 
-/** Ink line width is in screen pixels, so it needs the canvas size. */
+/** The line shader needs the canvas size. */
 export function setInkResolution(width: number, height: number) {
   ink.resolution.set(width, height);
 }
@@ -78,6 +79,7 @@ function inkEdges(root: THREE.Object3D, threshold = 30) {
   const merged = mergeGeometries(parts);
   const lines = new LineSegments2(new LineSegmentsGeometry().fromEdgesGeometry(merged as THREE.EdgesGeometry), ink);
   lines.name = "ink";
+  lines.raycast = () => {}; // clicks go to the model, not its lines
   return lines;
 }
 
@@ -95,7 +97,7 @@ export function jitter(key: string, range: number) {
   return (((h >>> 0) % 1000) / 1000 - 0.5) * 2 * range;
 }
 
-const CRATE = 0.46;
+const CRATE = 0.38;
 const WALL = 0.03;
 
 /** One side of the crate: horizontal boards, a frame and a diagonal brace. */
@@ -180,7 +182,7 @@ export function crateModel(): THREE.Group {
 }
 
 /** Pose that leans the crate's lid against its side, the way an opened crate is left. */
-export const OPEN_LID = { x: CRATE / 2 + 0.1, y: 0.24, rotZ: -1.25 };
+export const OPEN_LID = { x: CRATE / 2 + 0.1, y: CRATE * 0.52, rotZ: -1.25 };
 
 interface TentLook {
   width: number;
@@ -250,8 +252,8 @@ function tentModel(look: TentLook): THREE.Group {
 
   const pole = toon(0x2a2a2a);
   for (const z of [-1, 1]) {
-    const p = plank(0.018, 0.12, 0.018, pole);
-    p.position.set(0, height + 0.05, (z * (length + 0.06)) / 2);
+    const p = plank(0.018, 0.06, 0.018, pole);
+    p.position.set(0, height + 0.03, (z * (length + 0.06)) / 2);
     tent.add(p);
   }
 
@@ -271,26 +273,15 @@ function tentModel(look: TentLook): THREE.Group {
     }
   }
 
-  const ropeMat = new THREE.LineBasicMaterial({ color: 0x2a221a });
-  const ropes: number[] = [];
-  for (const z of [-1, 1]) {
-    const top = new THREE.Vector3(0, height + 0.08, (z * (length + 0.06)) / 2);
-    const peg = new THREE.Vector3(0, 0, z * (length / 2 + 0.16));
-    ropes.push(top.x, top.y, top.z, peg.x, peg.y, peg.z);
-  }
-  const ropeGeo = new THREE.BufferGeometry();
-  ropeGeo.setAttribute("position", new THREE.Float32BufferAttribute(ropes, 3));
-  tent.add(new THREE.LineSegments(ropeGeo, ropeMat));
-
   const tentInk = inkEdges(tent);
   if (tentInk) tent.add(tentInk);
   return tent;
 }
 
 export function campTentModel() {
-  return tentModel({ width: 0.62, length: 0.66, height: 0.42, canvas: 0x6f8133, trim: 0x4d5c22, cross: false });
+  return tentModel({ width: 0.68, length: 0.54, height: 0.61, canvas: 0x6f8133, trim: 0x4d5c22, cross: false });
 }
 
 export function redTentModel() {
-  return tentModel({ width: 0.82, length: 0.82, height: 0.58, canvas: 0xc8231d, trim: 0x8e1410, cross: true });
+  return tentModel({ width: 0.88, length: 0.6, height: 0.84, canvas: 0xc8231d, trim: 0x8e1410, cross: true });
 }

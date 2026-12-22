@@ -24,6 +24,26 @@ export function worldOf(pos: Position): THREE.Vector3 {
   return new THREE.Vector3((col - (COLUMNS.length - 1) / 2) * TILE, 0, -(row - ROWS / 2) * TILE);
 }
 
+/** Boxes and tents sit towards the back of their space, leaving room in front for a piece. */
+const PROP_BACK = 0.17;
+const PIECE_FRONT = 0.31;
+const hasProp = (pos: Position) => BOXES.includes(pos) || TENTS.includes(pos);
+
+/** Where a piece stands on a space: the middle, or in front of its box or tent. */
+function standOf(pos: Position): THREE.Vector3 {
+  const v = worldOf(pos);
+  if (hasProp(pos)) v.z += PIECE_FRONT;
+  return v;
+}
+
+/** Hop height that clears a crate; tents are walked through, in by the door. */
+const OVER_CRATE = 0.7;
+const crossesCrate = (from: THREE.Vector3, to: THREE.Vector3) =>
+  BOXES.some((b) => {
+    const c = worldOf(b);
+    return Math.abs(from.x - c.x) < 0.5 && Math.abs(to.x - c.x) < 0.5 && from.z > c.z && to.z < c.z - PROP_BACK;
+  });
+
 /** How far (world z) the camera may drift toward the active piece while following it. */
 const FOLLOW_MIN_Z = -2.2;
 const FOLLOW_MAX_Z = 1.2;
@@ -133,6 +153,7 @@ export class BoardScene {
   private zombies = new Map<Cell, Mover>();
   private hordes: Mover[] = [];
   private boxes = new Map<Cell, THREE.Group>();
+  private props: THREE.Group[] = [];
   private standees: Standee[] = [];
   private highlights: THREE.Mesh[] = [];
   private highlightCells: Position[] = [];
@@ -308,18 +329,22 @@ export class BoardScene {
     s.add(house);
 
     // Boxes and tents: real 3D props in the comic style
+    const place = (prop: THREE.Group, pos: Cell, turn: number) => {
+      prop.position.copy(worldOf(pos));
+      prop.position.z -= PROP_BACK;
+      prop.rotation.y = turn;
+      prop.traverse((o) => (o.userData.pos = pos));
+      s.add(prop);
+      this.props.push(prop);
+    };
     for (const b of BOXES) {
       const crate = crateModel();
-      crate.position.copy(worldOf(b));
-      crate.rotation.y = jitter(b, 0.3);
-      s.add(crate);
+      place(crate, b, jitter(b, 0.3));
       this.boxes.set(b, crate);
     }
     for (const t of TENTS) {
-      const tent = t === RED_TENT ? redTentModel() : campTentModel();
-      tent.position.copy(worldOf(t));
-      tent.rotation.y = t === RED_TENT ? 0 : jitter(t, 0.25);
-      s.add(tent);
+      if (t === RED_TENT) place(redTentModel(), t, 0);
+      else place(campTentModel(), t, jitter(t, 0.2));
     }
   }
 
@@ -393,7 +418,7 @@ export class BoardScene {
         if (!m) {
           const idx = s.order.indexOf(id) + 1;
           const st = new Standee(`pieces/survivor-${idx}.png`, 0.55, 0.82, survivorPlaceholder(p.color));
-          st.position.copy(worldOf(pos as Position));
+          st.position.copy(standOf(pos as Position));
           this.scene.add(st);
           this.standees.push(st);
           m = { obj: st, target: st.position.clone(), gait: "hop" };
@@ -403,8 +428,13 @@ export class BoardScene {
         const spread = ids.length > 1 ? 0.22 : 0;
         const angle = (i / ids.length) * Math.PI * 2;
         const safeSpread = pos === SAFE ? new THREE.Vector3((s.order.indexOf(id) - 2) * 0.9, 0, 1.2) : new THREE.Vector3();
-        const target = worldOf(pos as Position)
-          .add(new THREE.Vector3(Math.cos(angle) * spread, 0, Math.sin(angle) * spread))
+        // In front of a box or tent there is only room for a row, not a ring
+        const row = (i - (ids.length - 1) / 2) * Math.min(0.32, 0.8 / Math.max(ids.length - 1, 1));
+        const offset = hasProp(pos as Position)
+          ? new THREE.Vector3(row, 0, i * 0.03)
+          : new THREE.Vector3(Math.cos(angle) * spread, 0, Math.sin(angle) * spread);
+        const target = standOf(pos as Position)
+          .add(offset)
           .add(safeSpread);
         if (respawning.has(id)) this.respawn(m, target);
         else this.moveTo(m, target);
@@ -445,7 +475,7 @@ export class BoardScene {
     const remaining = [...this.hordes];
     const next: Mover[] = [];
     for (const h of s.hordes) {
-      const target = worldOf(h);
+      const target = standOf(h);
       remaining.sort((a, b) => a.target.distanceTo(target) - b.target.distanceTo(target));
       let m = remaining.shift();
       if (!m) {
@@ -461,7 +491,7 @@ export class BoardScene {
     }
     for (const m of remaining) {
       m.dying = true;
-      const cellHit = [...hitDelay.keys()].find((c) => worldOf(c as Position).distanceTo(m.target) < 0.1);
+      const cellHit = [...hitDelay.keys()].find((c) => standOf(c as Position).distanceTo(m.target) < 0.1);
       this.tweens.push(after(cellHit ? hitDelay.get(cellHit)! : 0, () => this.fallOver(m.obj)));
     }
     this.hordes = next;
@@ -510,7 +540,7 @@ export class BoardScene {
     if (!m || !threat) return 0;
     const me = m.obj;
     const home = m.target.clone();
-    let targetPos = worldOf(threat.cell as Position);
+    let targetPos = standOf(threat.cell as Position);
     const key = card.split("#")[0];
     let firearm = false;
     try {
@@ -521,7 +551,7 @@ export class BoardScene {
     // A zombie found inside a tent pops out next to the survivor
     let tentZombie: THREE.Object3D | null = null;
     if (threat.kind === "tentZombie") {
-      targetPos = home.clone().add(new THREE.Vector3(0.45, 0, -0.2));
+      targetPos = home.clone().add(new THREE.Vector3(0.45, 0, 0.03));
       tentZombie = new Standee("pieces/zombie.png", 0.6, 0.9, zombiePlaceholder());
       tentZombie.position.copy(targetPos);
       this.scene.add(tentZombie);
@@ -597,7 +627,7 @@ export class BoardScene {
   /** The zombie or horde standing at a threat's cell. */
   private objAt(threat: Threat): THREE.Object3D | null {
     if (threat.kind === "zombie") return this.zombies.get(threat.cell)?.obj ?? null;
-    const p = worldOf(threat.cell as Position);
+    const p = standOf(threat.cell as Position);
     return this.hordes.find((h) => h.target.distanceTo(p) < 0.1)?.obj ?? null;
   }
 
@@ -712,6 +742,9 @@ export class BoardScene {
       const m = this.survivors.get(driver);
       if (!m) return;
       const obj = vehicleModel(key);
+      // Found at a box: park it sideways, since the box takes up the back of the space
+      const at = s.players[driver].pos;
+      if (at && hasProp(at)) obj.rotation.y = Math.PI / 2;
       m.obj.add(obj);
       m.gait = "drive";
       this.vehicle = { driver, key, obj };
@@ -753,7 +786,7 @@ export class BoardScene {
       m.hop = {
         from, to, t: 0,
         dur: (shamble ? 0.55 : drive ? 0.35 : 0.3) * hurry + Math.min(dist, 6) * (shamble ? 0.12 : 0.07),
-        height: shamble ? 0.08 : drive ? 0 : 0.22 + Math.min(dist, 4) * 0.05,
+        height: shamble ? 0.08 : drive ? 0 : crossesCrate(from, to) ? OVER_CRATE : 0.22 + Math.min(dist, 4) * 0.05,
       };
       // Vehicles turn to face where they are going
       if (drive && this.vehicle && m.obj.children.includes(this.vehicle.obj) && dist > 0.01)
@@ -983,7 +1016,7 @@ export class BoardScene {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects([...this.highlights, ...this.tiles.values()], false);
+    const hits = this.raycaster.intersectObjects([...this.highlights, ...this.tiles.values(), ...this.props], true);
     for (const h of hits) {
       const pos = h.object.userData.pos as Position | undefined;
       if (pos && this.highlightCells.includes(pos)) return this.onCellClick(pos);
