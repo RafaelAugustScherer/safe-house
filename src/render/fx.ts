@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { vehicleSpec, wheelZ } from "./footprints";
 
 /** A running animation; returns false when finished. */
 export type Tween = (dt: number) => boolean;
@@ -191,35 +192,26 @@ export function confetti(scene: THREE.Scene, at: THREE.Vector3, count = 60, colo
 /** Simple toy-like 3D vehicle per card, pointing along +z. Replaced by nothing until vehicle art exists. */
 export function vehicleModel(key: string): THREE.Group {
   const g = new THREE.Group();
-  const spec: Record<string, { color: number; len: number; wid: number; h: number; wheels: 2 | 4 }> = {
-    motorcycle: { color: 0x37474f, len: 0.55, wid: 0.12, h: 0.12, wheels: 2 },
-    bicycle: { color: 0x26a69a, len: 0.5, wid: 0.06, h: 0.06, wheels: 2 },
-    buggy: { color: 0xf9a825, len: 0.6, wid: 0.4, h: 0.12, wheels: 4 },
-    tractor: { color: 0x2e7d32, len: 0.62, wid: 0.42, h: 0.28, wheels: 4 },
-    pickup: { color: 0x1565c0, len: 0.8, wid: 0.44, h: 0.2, wheels: 4 },
-  };
-  const s = spec[key] ?? spec.buggy;
+  const s = vehicleSpec(key);
   const mat = new THREE.MeshStandardMaterial({ color: s.color, roughness: 0.5 });
   const tyre = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.9 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(s.wid, s.h, s.len), mat);
   body.position.y = 0.1 + s.h / 2;
   body.castShadow = true;
   g.add(body);
-  const r = key === "tractor" ? 0.14 : 0.09;
-  const wheelGeo = new THREE.CylinderGeometry(r, r, 0.06, 16);
+  const wheelGeo = new THREE.CylinderGeometry(s.wheelR, s.wheelR, 0.06, 16);
   wheelGeo.rotateZ(Math.PI / 2);
-  const spots: [number, number][] =
-    s.wheels === 2 ? [[0, s.len / 2 - 0.05], [0, -s.len / 2 + 0.05]] : [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([x, z]) => [(x * (s.wid + 0.06)) / 2, (z * s.len) / 2.6]);
-  for (const [x, z] of spots) {
-    const w = new THREE.Mesh(wheelGeo, tyre);
-    w.position.set(x, r, z);
-    w.name = "wheel";
-    w.castShadow = true;
-    g.add(w);
-  }
-  if (key === "pickup" || key === "buggy" || key === "tractor") {
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(s.wid * 0.85, 0.16, s.len * 0.35), mat);
-    cab.position.set(0, body.position.y + s.h / 2 + 0.08, s.len * 0.12);
+  for (const side of s.wheels === 2 ? [0] : [-1, 1])
+    for (const end of [-1, 1]) {
+      const w = new THREE.Mesh(wheelGeo, tyre);
+      w.position.set((side * (s.wid + 0.06)) / 2, s.wheelR, end * wheelZ(s));
+      w.name = "wheel";
+      w.castShadow = true;
+      g.add(w);
+    }
+  if (s.cab) {
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(s.wid * 0.85, 0.16, s.cab.len), mat);
+    cab.position.set(0, body.position.y + s.h / 2 + 0.08, s.cab.z);
     cab.castShadow = true;
     g.add(cab);
   }

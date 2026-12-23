@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+import { CAMP_TENT, CRATE, RED_TENT_SIZE } from "./footprints";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 
 /**
@@ -90,14 +91,6 @@ function plank(w: number, h: number, d: number, mat: THREE.Material) {
   return m;
 }
 
-/** Stable small angle per board space, so crates sit a little askew but never jump between visits. */
-export function jitter(key: string, range: number) {
-  let h = 0;
-  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) | 0;
-  return (((h >>> 0) % 1000) / 1000 - 0.5) * 2 * range;
-}
-
-const CRATE = 0.38;
 const WALL = 0.03;
 
 /** One side of the crate: horizontal boards, a frame and a diagonal brace. */
@@ -181,9 +174,6 @@ export function crateModel(): THREE.Group {
   return crate;
 }
 
-/** Pose that leans the crate's lid against its side, the way an opened crate is left. */
-export const OPEN_LID = { x: CRATE / 2 + 0.1, y: CRATE * 0.52, rotZ: -1.25 };
-
 interface TentLook {
   width: number;
   length: number;
@@ -215,7 +205,7 @@ function tentModel(look: TentLook): THREE.Group {
     hem.position.set(side * (half - 0.004), 0.015, 0);
     tent.add(hem);
   }
-  const ridge = plank(0.03, 0.03, length + 0.1, trim);
+  const ridge = plank(0.03, 0.03, length + 0.02, trim);
   ridge.position.y = height + 0.01;
   tent.add(ridge);
 
@@ -253,7 +243,7 @@ function tentModel(look: TentLook): THREE.Group {
   const pole = toon(0x2a2a2a);
   for (const z of [-1, 1]) {
     const p = plank(0.018, 0.06, 0.018, pole);
-    p.position.set(0, height + 0.03, (z * (length + 0.06)) / 2);
+    p.position.set(0, height + 0.03, (z * (length - 0.02)) / 2);
     tent.add(p);
   }
 
@@ -279,9 +269,9 @@ function tentModel(look: TentLook): THREE.Group {
 }
 
 export function campTentModel() {
-  return tentModel({ width: 0.68, length: 0.54, height: 0.61, canvas: 0x6f8133, trim: 0x4d5c22, cross: false });
+  return tentModel({ ...CAMP_TENT, canvas: 0x6f8133, trim: 0x4d5c22, cross: false });
 }
 
 export function redTentModel() {
-  return tentModel({ width: 0.88, length: 0.6, height: 0.84, canvas: 0xc8231d, trim: 0x8e1410, cross: true });
+  return tentModel({ ...RED_TENT_SIZE, canvas: 0xc8231d, trim: 0x8e1410, cross: true });
 }
