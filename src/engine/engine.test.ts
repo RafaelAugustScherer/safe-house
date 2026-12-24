@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAFE } from "./board";
-import { apply, hasOptionalActions, legalSteps, NeedDice, newGame, RuleError } from "./engine";
+import { apply, canPassBy, hasOptionalActions, legalSteps, NeedDice, newGame, RuleError } from "./engine";
 import { dice, seeded } from "./rng";
 import type { Action, GameState } from "./types";
 
@@ -256,6 +256,99 @@ describe("hordes", () => {
 });
 
 describe("boxes and tents", () => {
+  it("can open a box mid-move and walk on with the spaces left", () => {
+    let s = started();
+    s.players[A].pos = "E1";
+    s.zombies = [];
+    s = play(s, { type: "roll", playerId: A }, 2, 5);
+    s = play(s, { type: "step", playerId: A, to: "E2" });
+    expect(s.turn.phase).toBe("loot");
+    expect(canPassBy(s, A)).toBe(true);
+    s = play(s, { type: "loot", playerId: A }, 2);
+    expect(s.openedBoxes).toEqual(["E2"]);
+    expect(s.turn).toMatchObject({ phase: "move", stepsLeft: 2 });
+    s = play(s, { type: "step", playerId: A, to: "E3" });
+    expect(s.turn).toMatchObject({ phase: "move", stepsLeft: 1 });
+  });
+
+  it("drops a card first when a box mid-move fills the hands, then walks on", () => {
+    let s = started();
+    s.players[A].pos = "E1";
+    s.zombies = [];
+    s = play(s, { type: "roll", playerId: A }, 2, 5);
+    s = play(s, { type: "step", playerId: A, to: "E2" });
+    s = play(s, { type: "loot", playerId: A }, 5);
+    expect(s.turn.phase).toBe("discard");
+    s = play(s, { type: "discard", playerId: A, card: s.players[A].weapons[0] });
+    expect(s.turn).toMatchObject({ phase: "move", stepsLeft: 2 });
+  });
+
+  it("fights the zombie after opening mid-move, then walks on", () => {
+    let s = started();
+    s.players[A].pos = "E1";
+    s.zombies = ["F3"];
+    s.players[A].weapons = ["m1#1"];
+    s.players[A].weaponUses = { "m1#1": 0 };
+    s = play(s, { type: "roll", playerId: A }, 2, 5);
+    s = play(s, { type: "step", playerId: A, to: "E2" });
+    s = play(s, { type: "loot", playerId: A }, 2);
+    expect(s.turn.phase).toBe("combat");
+    s = play(s, { type: "fight", playerId: A, weapon: "m1#1" }, 1, 6);
+    expect(s.turn).toMatchObject({ phase: "move", stepsLeft: 2 });
+  });
+
+  it("can walk past a box mid-move without opening it", () => {
+    let s = started();
+    s.players[A].pos = "E1";
+    s.zombies = [];
+    s = play(s, { type: "roll", playerId: A }, 2, 5);
+    s = play(s, { type: "step", playerId: A, to: "E2" });
+    s = play(s, { type: "passBy", playerId: A });
+    expect(s.turn).toMatchObject({ phase: "move", stepsLeft: 2 });
+    expect(s.openedBoxes).toEqual([]);
+    s = play(s, { type: "step", playerId: A, to: "E3" });
+    expect(s.turn.phase).toBe("move");
+  });
+
+  it("cannot walk past a box on the last step", () => {
+    let s = started();
+    s.players[A].pos = "E1";
+    s.zombies = [];
+    s = play(s, { type: "roll", playerId: A }, 2, 3);
+    s = play(s, { type: "step", playerId: A, to: "E2" });
+    expect(canPassBy(s, A)).toBe(false);
+    expect(() => play(s, { type: "passBy", playerId: A })).toThrow(RuleError);
+  });
+
+  it("opens the box before fighting a zombie next to it", () => {
+    let s = started();
+    s.players[A].pos = "E1";
+    s.players[A].weapons = [];
+    s.players[A].weaponUses = {};
+    s.zombies = ["E3"];
+    s.decks.weapon = ["ak47#1", ...s.decks.weapon.filter((c) => c !== "ak47#1")];
+    s = play(s, { type: "roll", playerId: A }, 2, 3);
+    s = play(s, { type: "step", playerId: A, to: "E2" });
+    expect(s.turn.phase).toBe("loot");
+    expect(s.players[A].deaths).toBe(0);
+    s = play(s, { type: "loot", playerId: A }, 5);
+    expect(s.players[A].weapons).toEqual(["ak47#1"]);
+    expect(s.turn.phase).toBe("combat");
+    expect(s.turn.threats[0]).toMatchObject({ kind: "zombie", cell: "E3" });
+  });
+
+  it("walking past a box next to a zombie still means fighting it", () => {
+    let s = started();
+    s.players[A].pos = "E1";
+    s.zombies = ["F3"];
+    s = play(s, { type: "roll", playerId: A }, 2, 5);
+    s = play(s, { type: "step", playerId: A, to: "E2" });
+    expect(s.turn.phase).toBe("loot");
+    s = play(s, { type: "passBy", playerId: A });
+    expect(s.turn.phase).toBe("combat");
+    expect(s.openedBoxes).toEqual([]);
+  });
+
   it("opening a box without a crowbar makes noise", () => {
     let s = started();
     s.players[A].pos = "E1";

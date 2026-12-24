@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COLUMNS } from "./board";
-import { apply, legalDrives, legalSteps, newGame, rideCandidates } from "./engine";
+import { apply, canPassBy, legalDrives, legalSteps, newGame, rideCandidates } from "./engine";
 import { seeded, type Rng } from "./rng";
 import type { Action, GameState } from "./types";
 
@@ -27,7 +27,9 @@ function botAction(s: GameState, rng: Rng): Action {
     case "combat":
       if (p.items.some((c) => c.startsWith("map#")) && t.threats[0].kind !== "horde" && (rng() < 0.5 || !p.weapons.length)) return { type: "useMap", playerId: id };
       return { type: "fight", playerId: id, weapon: pick(p.weapons) };
-    case "loot": return { type: "loot", playerId: id };
+    case "loot":
+      if (canPassBy(s, id) && rng() < 0.5) return { type: "passBy", playerId: id };
+      return { type: "loot", playerId: id };
     case "discard": return { type: "discard", playerId: id, card: pick([...p.items, ...p.weapons]) };
     case "vehicle": {
       const riders = rideCandidates(s, id);

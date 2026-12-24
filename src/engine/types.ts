@@ -47,7 +47,7 @@ export type Phase =
   | "roll" // current player rolls two dice to move
   | "move" // current player steps one space at a time
   | "combat" // current player must face threats[0]
-  | "loot" // current player must open the box / search the tent here
+  | "loot" // current player opens the box / searches the tent here, or walks on if steps are left
   | "vehicle" // current player drives a vehicle just found
   | "discard" // current player is over the carry limit
   | "offer" // waiting for offer.to to accept or decline
@@ -128,6 +128,7 @@ export type Action = DiceFeed & (
   | { type: "fight"; playerId: string; weapon: CardId }
   | { type: "useMap"; playerId: string }
   | { type: "loot"; playerId: string }
+  | { type: "passBy"; playerId: string }
   | { type: "discard"; playerId: string; card: CardId }
   | { type: "useFirstAid"; playerId: string }
   | { type: "give"; playerId: string; to: string; card: CardId }

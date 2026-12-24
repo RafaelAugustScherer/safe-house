@@ -1,7 +1,7 @@
 import { BOXES, COLUMNS, SAFE, cell, type Position } from "../engine/board";
 import { def, weapon, vehicle as vehicleDef, type CardId } from "../engine/cards";
 import {
-  ITEM_LIMIT, NeedDice, RuleError, apply, hasItem, legalDrives, legalSteps, playersNear, rideCandidates, walkieTargets, weaponLimit,
+  ITEM_LIMIT, NeedDice, RuleError, apply, canPassBy, hasItem, legalDrives, legalSteps, playersNear, rideCandidates, walkieTargets, weaponLimit,
 } from "../engine/engine";
 import { PLAYER_COLORS, type Action, type GameState, type Player, type PlayerColor } from "../engine/types";
 import { sendAction, watchRoom } from "../net/rooms";
@@ -261,9 +261,12 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
       }
       case "loot": {
         const box = BOXES.includes(me.pos as string) && !s.openedBoxes.includes(me.pos as string);
+        const walkOn = canPassBy(s, uid);
+        const notes = [walkOn ? T.openKeepsMove : "", t.threats.length ? T.monsterWaits : ""].filter(Boolean).join(" ");
+        const extra = `${notes ? `<p class="muted">${notes}</p>` : ""}${walkOn ? `<button data-act="passBy">${T.walkOn(t.stepsLeft)}</button>` : ""}`;
         return box
-          ? `<h3>${T.boxTitle}</h3><p>${T.boxHelp}${hasItem(me, "crowbar") ? T.crowbarQuiet : T.noisy}</p><button class="primary" data-act="loot">${T.openBox}</button>`
-          : `<h3>${T.tentTitle}</h3><p>${T.tentHelp}</p><button class="primary" data-act="loot">${T.searchTent}</button>`;
+          ? `<h3>${T.boxTitle}</h3><p>${T.boxHelp}${hasItem(me, "crowbar") ? T.crowbarQuiet : T.noisy}</p><button class="primary" data-act="loot">${T.openBox}</button>${extra}`
+          : `<h3>${T.tentTitle}</h3><p>${T.tentHelp}</p><button class="primary" data-act="loot">${T.searchTent}</button>${extra}`;
       }
       case "vehicle": {
         const v = t.vehicle!;
@@ -354,6 +357,7 @@ export function showRoom(ui: HTMLElement, uid: string, roomId: string) {
           case "map": return act({ type: "useMap" });
           case "heal": return act({ type: "useFirstAid" });
           case "loot": return actWithDice({ type: "loot" });
+          case "passBy": return act({ type: "passBy" });
           case "ride": return act({ type: "offerRide", to: to! });
           case "park": return act({ type: "park" });
           case "end":
