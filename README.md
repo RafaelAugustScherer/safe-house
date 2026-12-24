@@ -43,7 +43,7 @@ VITE_USE_EMULATOR=true npm run dev      # terminal 2, open two browser windows
    with the whole JSON file as its value. For a project other than `safe-house-e91e9`, also add the
    variable `FIREBASE_PROJECT_ID` and the `VITE_FIREBASE_*` variables from `.env.example`.
 
-After that every merge to `master` runs the tests and deploys the site and database rules
+After that every merge to `master` builds and deploys the site and database rules
 (`.github/workflows/deploy.yml`). You can also deploy by hand with `npx firebase login` and
 `npm run deploy`.
 
