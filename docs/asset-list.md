@@ -35,6 +35,8 @@ Keep one style across all files.
 | `tent.png` | 512x512 | Camping / military tent (searchable) |
 | `red-tent.png` | 512x512 | Large red medical tent, the centrepiece of the board |
 
+On the board, crates and tents are drawn as 3D models built in code (`src/render/props.ts`, cel shading with ink outlines), so these four pictures are not used there; they are kept as the reference the models follow.
+
 ## Cards (folder `cards/`, portrait 768x1024, illustration only, no text; the game adds the frame, name and rules text)
 Items (green deck): `firstAid.png`, `crowbar.png`, `walkie.png`, `backpack.png`, `map.png`
 
