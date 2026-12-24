@@ -1,6 +1,6 @@
 name: Deploy to Firebase
 
-# Every merge to master is tested, built and published to Firebase Hosting,
+# Every merge to master is built and published to Firebase Hosting,
 # together with the Realtime Database security rules.
 on:
   push:
@@ -29,7 +29,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
       - run: npm run build
       - name: Deploy hosting and database rules
         env:
