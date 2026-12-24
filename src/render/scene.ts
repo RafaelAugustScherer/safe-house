@@ -5,7 +5,7 @@ import { def } from "../engine/cards";
 import type { GameState, LogEntry, PlayerColor, Threat } from "../engine/types";
 import { texture } from "./assets";
 import { DiceThrow } from "./dice";
-import { PhysicsDice } from "./physicsDice";
+import { MAX_ARENA, MIN_ARENA, PhysicsDice, type DiceArea } from "./physicsDice";
 import {
   HORDE_MAX_YAW, OPEN_LID, PROP_SHAPES, centreOf, deckHeight, hasProp, hordeFrontShape, hordeShape, propPose, standPoint,
   survivorRadius, survivorShape, vehicleHalf, vehicleSpec, zombieShape, type VehicleSpec,
@@ -1161,13 +1161,22 @@ export class BoardScene {
     this.downAt = { x: -999, y: -999 }; // not a click on the board
   };
 
-  /** Where dice are thrown: the middle of the current view, kept on the board. */
-  private diceCenter() {
-    const c = this.controls.target.clone().setY(0);
-    const half = (COLUMNS.length - 1) / 2 - 1.2;
-    c.x = Math.max(-half, Math.min(half, c.x));
-    c.z = Math.max(-(ROWS / 2) + 1.5, Math.min(ROWS / 2 - 1.5, c.z));
-    return c;
+  /** Where dice are thrown: the biggest ring around the middle of the current view that fits the screen and the table. */
+  private diceArea(): DiceArea {
+    this.camera.updateMatrixWorld();
+    const onScreen = (p: THREE.Vector3) => {
+      p.project(this.camera);
+      return Math.abs(p.x) < 0.97 && Math.abs(p.y) < 0.97;
+    };
+    for (let radius = MAX_ARENA; ; radius -= 0.1) {
+      const center = this.controls.target.clone().setY(0);
+      const side = (COLUMNS.length + 3) / 2 - radius;
+      center.x = THREE.MathUtils.clamp(center.x, -side, side);
+      center.z = THREE.MathUtils.clamp(center.z, worldOf(SAFE).z + 0.2 + radius, ROWS / 2 + 2.5 - radius);
+      const edge = Array.from({ length: 24 }, (_, i) => (i / 24) * Math.PI * 2);
+      if (radius <= MIN_ARENA || edge.every((a) => onScreen(new THREE.Vector3(center.x + Math.sin(a) * radius, 0, center.z + Math.cos(a) * radius))))
+        return { center, radius: Math.max(radius, MIN_ARENA) };
+    }
   }
 
   /**
@@ -1177,7 +1186,7 @@ export class BoardScene {
   holdDice(count: number, onDone: (values: number[], replay: string) => void) {
     this.dice?.clear();
     this.follow = null; // keep the camera still while throwing
-    this.physics.hold(count, this.diceCenter(), this.camera.position, onDone);
+    this.physics.hold(count, this.diceArea(), this.camera.position, onDone);
   }
 
   /** Throws held dice toward the middle of the ring. */
@@ -1199,7 +1208,7 @@ export class BoardScene {
     const [first, ...rest] = replays;
     if (!first) return onEnd();
     this.dice?.clear();
-    this.physics.play(first, this.diceCenter(), () => (rest.length ? setTimeout(() => this.playThrows(rest, onEnd), 500) : onEnd()));
+    this.physics.play(first, this.diceArea(), () => (rest.length ? setTimeout(() => this.playThrows(rest, onEnd), 500) : onEnd()));
   }
 
   private downAt = { x: 0, y: 0 };

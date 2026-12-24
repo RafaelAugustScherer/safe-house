@@ -11,7 +11,9 @@ import { FACE_NORMALS, FACE_VALUES, faceMaterials } from "./dice";
 const SIZE = 0.5;
 const GRAVITY = -50;
 const STEP = 1 / 120;
-const ARENA = 2.4; // radius of the dice ring, in board spaces
+/** Smallest and largest radius of the dice ring, in board spaces. */
+export const MIN_ARENA = 2.4;
+export const MAX_ARENA = 4.4;
 const MAX_ROLL = 7; // seconds before a throw is read as it lies
 const STILL = 0.35; // seconds on the same face in the same spot to count as stopped
 const REC_FPS = 30;
@@ -23,6 +25,12 @@ interface Die {
   body: CANNON.Body;
   still: number;
   anchor?: { x: number; y: number; z: number; top: number };
+}
+
+/** Where dice are thrown: a ring on the table. */
+export interface DiceArea {
+  center: THREE.Vector3;
+  radius: number;
 }
 
 type State = "idle" | "held" | "grabbed" | "rolling" | "replay" | "resting";
@@ -52,6 +60,7 @@ export class PhysicsDice {
   private dice: Die[] = [];
   private state: State = "idle";
   private center = new THREE.Vector3();
+  private radius = MIN_ARENA;
   private home = new THREE.Vector3();
   private side = new THREE.Vector3(1, 0, 0);
   private time = 0;
@@ -78,7 +87,7 @@ export class PhysicsDice {
     this.world.addBody(floor);
     // An invisible ring of walls keeps the dice in the throwing area
     const sides = 16;
-    const wallLen = 2 * ARENA * Math.tan(Math.PI / sides) + 0.1;
+    const wallLen = 2 * MAX_ARENA * Math.tan(Math.PI / sides) + 0.1;
     for (let i = 0; i < sides; i++) {
       const wall = new CANNON.Body({ mass: 0, material: railMat, shape: new CANNON.Box(new CANNON.Vec3(wallLen / 2, 2, 0.1)) });
       wall.quaternion.setFromEuler(0, (i / sides) * Math.PI * 2, 0);
@@ -87,7 +96,7 @@ export class PhysicsDice {
     }
     // The visible dice ring, shown while dice are in play
     this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(ARENA - 0.06, ARENA, 64),
+      new THREE.RingGeometry(MIN_ARENA - 0.06, MIN_ARENA, 64),
       new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0, depthWrite: false }),
     );
     this.ring.rotation.x = -Math.PI / 2;
@@ -107,12 +116,17 @@ export class PhysicsDice {
     return this.state === "grabbed";
   }
 
-  private placeRing(center: THREE.Vector3) {
+  private placeRing({ center, radius }: DiceArea) {
     this.center.copy(center).setY(0);
+    if (radius !== this.radius) {
+      this.radius = radius;
+      this.ring.geometry.dispose();
+      this.ring.geometry = new THREE.RingGeometry(radius - 0.06, radius, 96);
+    }
     this.ring.position.set(this.center.x, 0.03, this.center.z);
     this.walls.forEach((w, i) => {
       const a = (i / this.walls.length) * Math.PI * 2;
-      w.position.set(this.center.x + Math.sin(a) * (ARENA + 0.1), 2, this.center.z + Math.cos(a) * (ARENA + 0.1));
+      w.position.set(this.center.x + Math.sin(a) * (radius + 0.1), 2, this.center.z + Math.cos(a) * (radius + 0.1));
     });
   }
 
@@ -150,15 +164,15 @@ export class PhysicsDice {
   }
 
   /**
-   * Puts `count` dice in the player's hand, hovering at the edge of a ring around `center`
+   * Puts `count` dice in the player's hand, hovering at the edge of the ring around `area`
    * on the side facing `camera`. `onDone` gets the landed values and the recorded throw.
    */
-  hold(count: number, center: THREE.Vector3, camera: THREE.Vector3, onDone: (values: number[], replay: string) => void) {
-    this.placeRing(center);
+  hold(count: number, area: DiceArea, camera: THREE.Vector3, onDone: (values: number[], replay: string) => void) {
+    this.placeRing(area);
     this.makeDice(count);
     const dir = camera.clone().sub(this.center).setY(0).normalize();
     this.side.set(-dir.z, 0, dir.x);
-    this.home.copy(this.center).addScaledVector(dir, ARENA - 0.5).setY(0.9);
+    this.home.copy(this.center).addScaledVector(dir, this.radius - 0.5).setY(0.9);
     this.onDone = onDone;
     this.state = "held";
     this.hover(0);
@@ -180,7 +194,7 @@ export class PhysicsDice {
   moveGrab(point: THREE.Vector3) {
     if (this.state !== "grabbed") return;
     const p = point.clone().sub(this.center).setY(0);
-    if (p.length() > ARENA - 0.4) p.setLength(ARENA - 0.4);
+    if (p.length() > this.radius - 0.4) p.setLength(this.radius - 0.4);
     p.add(this.center).setY(1.1);
     this.trail.push({ p, t: performance.now() });
     if (this.trail.length > 12) this.trail.shift();
@@ -199,8 +213,8 @@ export class PhysicsDice {
       const dt = Math.max(0.016, (b.t - a.t) / 1000);
       vel = b.p.clone().sub(a.p).divideScalar(dt).setY(0);
     }
-    if (!vel || vel.length() < 1.5) vel = this.center.clone().sub(this.home).setY(0).setLength(5);
-    vel.clampLength(3.5, 12);
+    if (!vel || vel.length() < 1.5) vel = this.center.clone().sub(this.home).setY(0).setLength(5 * this.push);
+    vel.clampLength(3.5, 12 * this.push);
     this.launch(vel);
   }
 
@@ -208,7 +222,12 @@ export class PhysicsDice {
   autoThrow() {
     if (!this.waiting) return;
     const target = this.center.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, 0, (Math.random() - 0.5) * 1.4));
-    this.launch(target.sub(this.home).setY(0).setLength(5 + Math.random() * 3));
+    this.launch(target.sub(this.home).setY(0).setLength((5 + Math.random() * 3) * this.push));
+  }
+
+  /** Throws get stronger with the ring, so the dice still cross it. */
+  private get push() {
+    return Math.sqrt(this.radius / MIN_ARENA);
   }
 
   private launch(vel: THREE.Vector3) {
@@ -228,15 +247,27 @@ export class PhysicsDice {
   }
 
   /**
-   * Plays a recorded throw around `center` (the viewer's own view, so it is always on screen).
+   * Plays a recorded throw in `area` (the viewer's own view). A throw from a bigger ring is
+   * drawn smaller, dice included, so it is always on screen and the dice never overlap.
    * `onEnd` runs once the dice have landed.
    */
-  play(replay: string, center: THREE.Vector3, onEnd: () => void) {
+  play(replay: string, area: DiceArea, onEnd: () => void) {
     const rows = replay.split(";").map((f) => f.split(",").map(Number));
     const count = rows[0]?.length / 7;
     if (!count || !Number.isInteger(count)) return onEnd();
-    this.placeRing(center);
+    this.placeRing(area);
+    let far = 0;
+    for (const f of rows) for (let o = 0; o < f.length; o += 7) far = Math.max(far, Math.hypot(f[o], f[o + 2]) / 1000);
+    const fit = Math.min(1, (this.radius - 0.3) / Math.max(far, 0.01));
+    if (fit < 1)
+      for (const f of rows)
+        for (let o = 0; o < f.length; o += 7) {
+          f[o] *= fit;
+          f[o + 1] *= fit;
+          f[o + 2] *= fit;
+        }
     this.makeDice(count);
+    for (const d of this.dice) d.mesh.scale.setScalar(fit);
     this.replay = { frames: rows, t: 0 };
     this.onReplayEnd = onEnd;
     this.state = "replay";
@@ -350,7 +381,7 @@ export class PhysicsDice {
   /** A die counts as stopped when it stays on the same face in the same spot (Dream's rule). */
   private watchDie(d: Die, dt: number) {
     const at = d.body.position;
-    if (at.y < -1 || at.clone().vsub(new CANNON.Vec3(this.center.x, 0, this.center.z)).length() > ARENA + 1) {
+    if (at.y < -1 || at.clone().vsub(new CANNON.Vec3(this.center.x, 0, this.center.z)).length() > this.radius + 1) {
       d.body.position.set(this.center.x, 1, this.center.z);
       d.body.velocity.set(0, 0, 0);
     }
