@@ -40,7 +40,7 @@ export function resetCardFx() {
 }
 
 /** Hand card sizes, as in Dream Card Game: small at rest, about 2.5x on hover. */
-export const HAND = { width: 92, minWidth: 58, ratio: 7 / 5, gap: 8, zoom: 2.5, zoomedMinWidth: 200, margin: 8 };
+export const HAND = { width: 92, phoneWidth: 64, minWidth: 58, ratio: 7 / 5, gap: 8, zoom: 2.5, zoomedMinWidth: 200, margin: 8 };
 
 /**
  * Sizes the hand cards to fit their row and sets how far each enlarged card
@@ -52,7 +52,7 @@ export function layoutHand(root: HTMLElement) {
   const cards = [...row.querySelectorAll<HTMLElement>(".card")];
   if (!cards.length) return;
   const avail = row.clientWidth || window.innerWidth;
-  const width = Math.max(HAND.minWidth, Math.min(HAND.width, Math.floor((avail - HAND.gap * (cards.length - 1)) / cards.length)));
+  const width = Math.max(HAND.minWidth, Math.min(window.innerWidth <= 800 || window.innerHeight <= 500 ? HAND.phoneWidth : HAND.width, Math.floor((avail - HAND.gap * (cards.length - 1)) / cards.length)));
   const zoom = Math.max(HAND.zoom, Math.min(HAND.zoomedMinWidth, window.innerWidth - 2 * HAND.margin) / width);
   row.style.setProperty("--w", `${width}px`);
   row.style.setProperty("--h", `${Math.round(width * HAND.ratio)}px`);

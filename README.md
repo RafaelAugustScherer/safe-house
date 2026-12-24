@@ -62,4 +62,4 @@ that is missing. The full list of expected files (names, sizes, contents) is in
 | `src/engine/engine.ts` | The rules, as a pure `apply(state, action)` function |
 | `src/net/` | Firebase sign-in and room sync |
 | `src/render/scene.ts` | Three.js board, pieces and highlights |
-| `src/ui/` | Home screen, lobby, game HUD, all text (`i18n.ts`) |
+| `src/ui/` | Home screen, lobby, game HUD, all text (`i18n.ts`), icons (`icons.ts`), tooltips (`tooltip.ts`: add `data-tip` to any element) |

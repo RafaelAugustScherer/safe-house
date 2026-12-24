@@ -2,9 +2,13 @@ import "./ui/style.css";
 import { signIn } from "./net/firebase";
 import { showHome } from "./ui/home";
 import { showRoom } from "./ui/room";
-import { T } from "./ui/i18n";
+import { T, lang } from "./ui/i18n";
+import { setupTooltips } from "./ui/tooltip";
 
 const ui = document.getElementById("ui")!;
+document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
+document.getElementById("scene")!.setAttribute("aria-label", T.board);
+setupTooltips();
 
 async function route() {
   const user = await signIn();
@@ -15,5 +19,5 @@ async function route() {
 
 window.addEventListener("hashchange", () => location.reload());
 route().catch((e) => {
-  ui.innerHTML = `<div class="panel center"><h2>${T.couldNotConnect}</h2><p>${String(e?.message ?? e)}</p></div>`;
+  ui.innerHTML = `<main class="panel center"><h1>${T.couldNotConnect}</h1><p>${String(e?.message ?? e)}</p></main>`;
 });
